@@ -1,0 +1,2 @@
+.marketWorkspace,.marketDetail,.visualGrid>div,.priceStrip>div{min-width:0}.marketDetail{overflow:hidden}.priceStrip strong{overflow-wrap:anywhere}.compareButton{scroll-margin-top:110px;position:relative;z-index:4}body{overflow-x:hidden}
+@media(max-width:760px){.marketWorkspace{overflow:visible}.marketDetail{overflow:visible}.compareButton{scroll-margin-top:160px}.priceStrip strong{font-size:14px}}

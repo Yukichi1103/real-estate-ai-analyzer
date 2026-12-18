@@ -1,0 +1,31 @@
+name: Update public real-estate data
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "23 20 * * 1"
+permissions:
+  contents: write
+concurrency:
+  group: public-data-update
+  cancel-in-progress: false
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.13" }
+      - name: Fetch key-free official data
+        run: python scripts/fetch_public_data.py
+      - name: Fetch Real Estate Information Library when configured
+        if: ${{ secrets.REINFOLIB_API_KEY != '' }}
+        env:
+          REINFOLIB_API_KEY: ${{ secrets.REINFOLIB_API_KEY }}
+        run: python scripts/fetch_reinfolib.py
+      - name: Commit only validated generated data
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add public/data
+          git diff --cached --quiet || git commit -m "data: update official public datasets"
+          git push

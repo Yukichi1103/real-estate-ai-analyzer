@@ -1,0 +1,3 @@
+export type PriceHistory=[number,number][];
+export type BaselineForecast={method:"直近5年CAGR基準";neutral:number;bull:number;bear:number;annualRate:number;validated:false};
+export function baselineForecast(history:PriceHistory):BaselineForecast|null{const usable=history.filter(([,v])=>v>0).slice(-6);if(usable.length<3)return null;const[startYear,start]=usable[0];const[endYear,end]=usable.at(-1)!;const years=endYear-startYear;if(years<=0)return null;const raw=Math.pow(end/start,1/years)-1;const rate=Math.max(-.1,Math.min(.1,raw));return{method:"直近5年CAGR基準",neutral:Math.round(end*(1+rate)),bull:Math.round(end*(1+Math.min(.15,rate+.03))),bear:Math.round(end*(1+Math.max(-.2,rate-.05))),annualRate:rate*100,validated:false};}

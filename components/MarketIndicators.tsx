@@ -1,0 +1,4 @@
+"use client";
+import { useEffect,useState } from "react";
+type Indicator={id:string;label:string;value:number|null;unit:string;asOf:string|null;status:"actual"|"missing";yoy?:number|null};
+export default function MarketIndicators(){const [items,setItems]=useState<Indicator[]>([]);useEffect(()=>{fetch(`${process.env.NEXT_PUBLIC_BASE_PATH||""}/data/indicators.json`).then(r=>r.json()).then(x=>setItems(x.indicators)).catch(()=>setItems([]))},[]);return <section className="indicatorBar">{items.map(x=><div key={x.id}><span>{x.label}</span><strong>{x.value==null?"未取得":`${x.value}${x.unit==="%"?"%":""}`}</strong><small>{x.asOf||"取得日不明"}{x.yoy!=null&&` / 前年比 +${x.yoy}%`}</small></div>)}<div><span>不動産取引価格</span><strong>未取得</strong><small>APIキー設定後に接続</small></div><div><span>データ更新</span><strong className="live">自動化済み</strong><small>毎週・失敗時は前回値維持</small></div></section>}
