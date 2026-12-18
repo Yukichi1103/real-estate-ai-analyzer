@@ -87,7 +87,8 @@ def build_land_prices(raw: bytes) -> dict:
         "asOf": "2026-01-01",
         "fetchedAt": datetime.now(timezone.utc).isoformat(),
         "source": LAND_URL,
-        "license": "国土数値情報ダウンロードサービス利用規約（商用可・出典表示）",
+        "attributionUrl": "https://nlftp.mlit.go.jp/ksj/gml/datalist/KsjTmplt-L01-2026.html",
+        "license": "CC BY 4.0（国土交通省「国土数値情報 地価公示データ」を加工して作成）",
         "count": len(points),
         "points": points,
     }
@@ -111,8 +112,8 @@ def build_indicators(boj_raw: bytes, cpi_raw: bytes) -> dict:
         "schemaVersion": 1,
         "fetchedAt": datetime.now(timezone.utc).isoformat(),
         "indicators": [
-            {"id": "boj-call-rate", "label": "無担保コール翌日物（平均）", "value": float(call_rate) if call_rate else None, "unit": "%", "asOf": call_date, "source": BOJ_URL, "status": "actual" if call_rate else "missing"},
-            {"id": "cpi", "label": "消費者物価指数（総合）", "value": float(cpi_index) if cpi_index else None, "unit": "指数", "asOf": f"{cpi_period.group(1)}-{int(cpi_period.group(2)):02d}" if cpi_period else None, "source": CPI_URL, "status": "actual" if cpi_index else "missing", "yoy": float(cpi_yoy) if cpi_yoy else None},
+            {"id": "boj-call-rate", "label": "無担保コール翌日物（平均）", "value": float(call_rate) if call_rate else None, "unit": "%", "asOf": call_date, "source": BOJ_URL, "license": "出所：日本銀行。商用目的の転載・複製は日本銀行への事前相談が必要", "status": "actual" if call_rate else "missing"},
+            {"id": "cpi", "label": "消費者物価指数（総合）", "value": float(cpi_index) if cpi_index else None, "unit": "指数", "asOf": f"{cpi_period.group(1)}-{int(cpi_period.group(2)):02d}" if cpi_period else None, "source": CPI_URL, "license": "公共データ利用規約（第1.0版）／CC BY 4.0互換・出典表示", "status": "actual" if cpi_index else "missing", "yoy": float(cpi_yoy) if cpi_yoy else None},
         ],
     }
 
