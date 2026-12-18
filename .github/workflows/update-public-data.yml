@@ -11,6 +11,8 @@ concurrency:
 jobs:
   update:
     runs-on: ubuntu-latest
+    env:
+      REINFOLIB_API_KEY: ${{ secrets.REINFOLIB_API_KEY }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -18,9 +20,7 @@ jobs:
       - name: Fetch key-free official data
         run: python scripts/fetch_public_data.py
       - name: Fetch Real Estate Information Library when configured
-        if: ${{ secrets.REINFOLIB_API_KEY != '' }}
-        env:
-          REINFOLIB_API_KEY: ${{ secrets.REINFOLIB_API_KEY }}
+        if: ${{ env.REINFOLIB_API_KEY != '' }}
         run: python scripts/fetch_reinfolib.py
       - name: Commit only validated generated data
         run: |
