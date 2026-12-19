@@ -67,3 +67,15 @@ test("プレミアムUIが主要6画面幅で横溢れせず操作できる", as
   if(testInfo.project.name==="desktop")await page.screenshot({path:`test-results/premium-${width}.png`,fullPage:false});
  }
 });
+
+test("物件管理で匿名デモを査定し端末内に一時保存できる",async({page})=>{
+ await page.goto("/#portfolio");
+ const portfolio=page.locator("#portfolio");
+ await expect(portfolio.getByRole("heading",{name:"物件管理・一括仕入れ査定"})).toBeVisible();
+ await portfolio.getByRole("button",{name:"匿名デモを追加"}).click();
+ await expect(portfolio.locator('input[value="デモ物件A（架空）"]')).toBeVisible();
+ await expect(portfolio.getByText(/￥7,200,000/).first()).toBeVisible();
+ await portfolio.getByRole("button",{name:"一時保存"}).click();
+ await expect(portfolio.getByText("このタブのセッションに一時保存しました。外部送信はしていません。")).toBeVisible();
+ expect(await page.evaluate(()=>sessionStorage.getItem("rea-portfolio"))).toContain("デモ物件A（架空）");
+});
