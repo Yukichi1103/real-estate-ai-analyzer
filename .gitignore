@@ -4,3 +4,6 @@ test-results/
 playwright-report/
 node_modules/
 *.tsbuildinfo
+private/
+uploads/
+generated-reports/

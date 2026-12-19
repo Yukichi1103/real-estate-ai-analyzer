@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import "./globals.css";
 import "./market.css";
 import "./report.css";
+import "./documents.css";
 import "./fixes.css";
 import "./phase2.css";
 
