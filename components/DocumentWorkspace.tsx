@@ -1,5 +1,5 @@
 "use client";
-import {ChangeEvent,DragEvent,useMemo,useRef,useState} from "react";
+import {ChangeEvent,DragEvent,useEffect,useMemo,useRef,useState} from "react";
 import {emptyProperty,equalPrincipalPayment,extractProperty,monthlyPayment,PropertyRecord,propertyLabels,proposalMetrics} from "@/lib/property-document";
 import {readLocalFile} from "@/lib/browser-file-reader";
 import {createProposalXlsx,fillTemplateXlsx,LoanExport} from "@/lib/xlsx-export";
@@ -22,9 +22,11 @@ export default function DocumentWorkspace(){
  const [template,setTemplate]=useState<{name:string;data:ArrayBuffer}|null>(null);
  const [mapping,setMapping]=useState<Record<string,string>>({propertyName:"B3",address:"E3",salePrice:"B4",askingRent:"E4"});
  const [message,setMessage]=useState("");
+ const [createdDate,setCreatedDate]=useState("未取得");
  const input=useRef<HTMLInputElement>(null);
  const proposalRef=useRef<HTMLElement>(null);
  const metrics=useMemo(()=>proposalMetrics(confirmed||draft),[confirmed,draft]);
+ useEffect(()=>setCreatedDate(new Intl.DateTimeFormat("ja-JP",{timeZone:"Asia/Tokyo",year:"numeric",month:"numeric",day:"numeric"}).format(new Date())),[]);
  const ingest=async(list:FileList|File[])=>{setBusy(true);let merged={...draft};const states:Loaded[]=[];for(const file of Array.from(list)){try{const text=await readLocalFile(file);const found=extractProperty(text);(Object.keys(found) as (keyof PropertyRecord)[]).forEach(k=>{if(found[k])merged[k]=found[k]});states.push({name:file.name,status:"抽出完了・要確認"});}catch(e){states.push({name:file.name,status:e instanceof Error?e.message:"読取失敗"});}}setDraft(merged);setFiles(v=>[...v,...states]);setBusy(false);};
  const choose=(e:ChangeEvent<HTMLInputElement>)=>{if(e.target.files)void ingest(e.target.files)};
  const drop=(e:DragEvent)=>{e.preventDefault();void ingest(e.dataTransfer.files)};
@@ -49,7 +51,7 @@ export default function DocumentWorkspace(){
    {!confirmed&&<div className="unconfirmed">抽出内容が未確認のため、正式帳票として出力できません。</div>}
    <div className="proposalColumns"><section><h3>物件概要</h3><dl>{(["address","nearestStation","walkMinutes","salePrice","exclusiveArea","buildingArea","builtDate","structure","layout","managementCompany"] as (keyof PropertyRecord)[]).map(k=><div key={k}><dt>{propertyLabels[k]}</dt><dd>{confirmed?.[k]||"未確認"}</dd></div>)}</dl></section><section><h3>資金・収支計画</h3><dl>{loans.map((l,i)=><div key={l.id}><dt>{l.name||`ローン${i+1}`}</dt><dd>{money(l.method==="annuity"?monthlyPayment(l.principal,l.annualRate,l.years):equalPrincipalPayment(l.principal,l.annualRate,l.years))}／月（初月）</dd></div>)}<div><dt>返済額合計</dt><dd>{money(totalPayment)}</dd></div><div><dt>月間収支</dt><dd>{money((Number((confirmed?.askingRent||confirmed?.currentRent||"").replace(/\D/g,""))||0)-totalPayment-Number((confirmed?.managementFee||"").replace(/\D/g,""))-Number((confirmed?.repairReserve||"").replace(/\D/g,"")))}</dd></div><div><dt>表面利回り</dt><dd>{metrics.grossYield?`${metrics.grossYield.toFixed(2)}%`:"算定不能"}</dd></div><div><dt>実質利回り</dt><dd>{metrics.netYield?`${metrics.netYield.toFixed(2)}%`:"算定不能"}</dd></div></dl><small>元金均等は初月返済額を表示します。返済額は残高とともに毎月減少します。</small></section></div>
    <section className="riskBox"><h3>将来リスク・未確認事項</h3><p>金利上昇、賃料下落、空室、修繕費増加、売却価格下落は個別条件によって変動します。未取得項目を推測で補完していません。</p></section>
-   <div className="approval"><span>ご説明担当者：</span><span>お客様確認：</span><span>作成日：{new Date().toLocaleDateString("ja-JP")}</span></div>
+   <div className="approval"><span>ご説明担当者：</span><span>お客様確認：</span><span>作成日：{createdDate}</span></div>
   </article>
   {preview&&<button className="previewClose noPrint" onClick={()=>setPreview(false)}>プレビュー終了</button>}
   {message&&<p className="documentMessage noPrint">{message}</p>}<div className="documentActions noPrint"><label>A4方向<select value={orientation} onChange={e=>setOrientation(e.target.value as "portrait"|"landscape")}><option value="portrait">縦</option><option value="landscape">横</option></select></label><button onClick={()=>document.querySelector("#documents input")?.scrollIntoView()}>編集</button><button onClick={()=>setPreview(true)} disabled={!confirmed}>印刷プレビュー</button><button onClick={print} disabled={!confirmed}>印刷</button><button onClick={()=>void pdf()} disabled={!confirmed}>PDFダウンロード</button><button onClick={excel} disabled={!confirmed}>XLSXダウンロード</button><button onClick={save}>一時保存</button><button onClick={duplicate}>複製</button><button onClick={reset}>リセット</button></div>
