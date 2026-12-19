@@ -54,3 +54,16 @@ test("確認済み物件だけを顧客向け帳票へ反映する", async ({ pa
   expect(pdf.suggestedFilename()).toMatch(/\.pdf$/);
   expect(pdfPath&&(await readFile(pdfPath)).subarray(0,4).toString()).toBe("%PDF");
 });
+
+test("プレミアムUIが主要6画面幅で横溢れせず操作できる", async ({page},testInfo)=>{
+ for(const width of [1920,1440,1280,768,390,375]){
+  await page.setViewportSize({width,height:Math.min(1080,Math.max(760,Math.round(width*.68)))});
+  await page.goto("/");
+  await expect(page.getByText("不動産市場分析・仕入れ業務支援システム",{exact:true})).toBeVisible();
+  const overflow=await page.evaluate(()=>document.documentElement.scrollWidth-document.documentElement.clientWidth);
+  expect(overflow,`${width}px overflow`).toBeLessThanOrEqual(1);
+  if(width<=768)await expect(page.getByRole("button",{name:"メニューを開く"})).toBeVisible();
+  else await expect(page.getByRole("navigation",{name:"メインナビゲーション"})).toBeVisible();
+  if(testInfo.project.name==="desktop")await page.screenshot({path:`test-results/premium-${width}.png`,fullPage:false});
+ }
+});
