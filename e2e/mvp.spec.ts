@@ -4,7 +4,9 @@ test("Phase 1の主要機能がPC・モバイルで利用できる", async ({ pa
   await expect(page.getByRole("heading", { name: /仕入れ判断を/ })).toBeVisible();
   await page.getByRole("button", { name: "一括分析" }).click();
   await expect(page.getByText("査定データ不足")).toBeVisible();
+  await expect(page.locator(".decisionMetrics").getByText(/￥[0-9,]+\/㎡/)).toBeVisible();
   await expect(page.getByText(/条件を満たす実取引事例/)).toBeVisible();
+  await expect(page.getByText(/取得 20\d{2}\/\d{2}\/\d{2}/)).toBeVisible();
   await page.locator("#search").scrollIntoViewIfNeeded();
   await page.getByLabel("住所等").fill("千代田区");
   await page.getByRole("button", { name: "分析する" }).click();
