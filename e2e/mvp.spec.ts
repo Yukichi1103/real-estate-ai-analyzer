@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import {readFile} from "node:fs/promises";
 test("Phase 1の主要機能がPC・モバイルで利用できる", async ({ page }) => {
   await page.goto("/");
   await expect(page.getByRole("heading", { name: /仕入れ判断を/ })).toBeVisible();
@@ -22,17 +23,34 @@ test("Phase 1の主要機能がPC・モバイルで利用できる", async ({ pa
 test("確認済み物件だけを顧客向け帳票へ反映する", async ({ page }) => {
   await page.goto("/#documents");
   const workspace=page.locator("#documents");
-  await workspace.getByLabel("物件名").fill("匿名テストレジデンス");
-  await workspace.getByLabel("販売価格（円）").fill("50000000");
-  await workspace.getByLabel("募集賃料（月額・円）").fill("200000");
-  await workspace.getByLabel("借入金額（円）").fill("30000000");
-  await workspace.getByLabel("借入金利（%）").fill("1.5");
-  await workspace.getByLabel("借入期間（年）").fill("35");
+  await workspace.getByLabel("物件名",{exact:true}).fill("匿名テストレジデンス");
+  await workspace.getByLabel("販売価格（円）",{exact:true}).fill("50000000");
+  await workspace.getByLabel("募集賃料（月額・円）",{exact:true}).fill("200000");
+  await workspace.getByLabel("借入金額（円）",{exact:true}).fill("30000000");
+  await workspace.getByLabel("借入金利（%）",{exact:true}).fill("1.5");
+  await workspace.getByLabel("借入期間（年）",{exact:true}).fill("35");
   await expect(workspace.getByText("抽出内容が未確認")).toBeVisible();
   await workspace.getByRole("button", {name:"担当者確認済みとして帳票へ反映"}).click();
   const proposal=workspace.getByLabel("顧客向け物件提案書");
   await expect(proposal.getByText("匿名テストレジデンス")).toBeVisible();
   await expect(proposal.getByText("4.80%").first()).toBeVisible();
   await expect(proposal.getByText(/社内利益|仕入れ価格/)).toHaveCount(0);
-  await expect(workspace.getByRole("button", {name:"Excel出力"})).toBeEnabled();
+  await expect(workspace.getByRole("button", {name:"XLSXダウンロード"})).toBeEnabled();
+  await workspace.getByLabel("ローン1借入金額").fill("30000000");
+  await workspace.getByRole("button", {name:"ローンを追加"}).click();
+  await workspace.getByLabel("ローン2借入金額").fill("2000000");
+  await workspace.getByLabel("ローン2返済方式").selectOption("equalPrincipal");
+  await expect(workspace.getByText(/初月返済額合計/)).toBeVisible();
+  const downloadPromise=page.waitForEvent("download");
+  await workspace.getByRole("button", {name:"XLSXダウンロード"}).click();
+  const file=await downloadPromise;
+  const path=await file.path();
+  expect(file.suggestedFilename()).toMatch(/\.xlsx$/);
+  expect(path&&Array.from((await readFile(path)).subarray(0,2))).toEqual([0x50,0x4b]);
+  const pdfPromise=page.waitForEvent("download");
+  await workspace.getByRole("button", {name:"PDFダウンロード"}).click();
+  const pdf=await pdfPromise;
+  const pdfPath=await pdf.path();
+  expect(pdf.suggestedFilename()).toMatch(/\.pdf$/);
+  expect(pdfPath&&(await readFile(pdfPath)).subarray(0,4).toString()).toBe("%PDF");
 });

@@ -36,6 +36,10 @@ export function monthlyPayment(principal:number,annualRate:number,years:number){
  return r===0?principal/n:principal*r*Math.pow(1+r,n)/(Math.pow(1+r,n)-1);
 }
 
+export function equalPrincipalPayment(principal:number,annualRate:number,years:number,month=1){
+ if(principal<=0||years<=0)return 0;const n=years*12;const principalPart=principal/n;const balance=Math.max(0,principal-principalPart*(month-1));return principalPart+balance*annualRate/100/12;
+}
+
 export function proposalMetrics(p:PropertyRecord){
  const price=numberValue(p.salePrice),rent=numberValue(p.askingRent||p.currentRent);
  const annualRent=rent*12;
