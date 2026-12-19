@@ -79,3 +79,20 @@ test("物件管理で匿名デモを査定し端末内に一時保存できる",
  await expect(portfolio.getByText("このタブのセッションに一時保存しました。外部送信はしていません。")).toBeVisible();
  expect(await page.evaluate(()=>sessionStorage.getItem("rea-portfolio"))).toContain("デモ物件A（架空）");
 });
+
+test("投資条件変更で長期収支を再計算しPDFを生成する",async({page})=>{
+ await page.goto("/#investment-simulator");
+ const sim=page.locator("#investment-simulator");
+ await expect(sim.getByRole("heading",{name:"不動産投資シミュレーション"})).toBeVisible();
+ await expect(sim.getByText("表面利回り")).toBeVisible();
+ await expect(sim.getByRole("img",{name:"長期収支グラフ"})).toBeVisible();
+ await sim.getByLabel("空室率（%）").fill("100");
+ await expect(sim.locator(".longTable .negative").first()).toBeVisible();
+ await sim.getByRole("button",{name:"ローンを追加"}).click();
+ await sim.getByLabel("ローン2返済方式").selectOption("equalPrincipal");
+ const pdfPromise=page.waitForEvent("download");
+ await sim.getByRole("button",{name:"PDF直接ダウンロード"}).click();
+ const pdf=await pdfPromise,path=await pdf.path();
+ expect(pdf.suggestedFilename()).toMatch(/\.pdf$/);
+ expect(path&&(await readFile(path)).subarray(0,4).toString()).toBe("%PDF");
+});

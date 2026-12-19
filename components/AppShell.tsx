@@ -3,7 +3,7 @@ import {ReactNode,useEffect,useState} from "react";
 import BrandLogo from "./BrandLogo";
 
 const items=[
- ["ダッシュボード","#dashboard",true],["不動産市場分析","#market",true],["地域・地価検索","#search",true],["不動産取引価格","#transactions",true],["地価マップ","#search",true],["地域比較","#search",true],["物件管理・一括査定","#portfolio",true],["仕入れワークベンチ","#workbench",true],["物件査定","#workbench",true],["収益シミュレーション","#calculator",true],["価格下落予測","#forecast",true],["物件資料取り込み","#documents",true],["販売図面作成","#documents",true],["顧客向け提案書","#documents",true],["資金・ローン計画","#documents",true],["複数物件比較","#portfolio",true],["帳票管理","#documents",true],["業務改善KPI","#kpi",true],["データ更新状況","#sources",true],["設定","",false]
+ ["ダッシュボード","#dashboard",true],["不動産市場分析","#market",true],["地域・地価検索","#search",true],["不動産取引価格","#transactions",true],["地価マップ","#search",true],["地域比較","#search",true],["物件管理・一括査定","#portfolio",true],["仕入れワークベンチ","#workbench",true],["物件査定","#workbench",true],["収益シミュレーション","#calculator",true],["不動産投資シミュレーション","#investment-simulator",true],["価格下落予測","#forecast",true],["物件資料取り込み","#documents",true],["販売図面作成","#documents",true],["顧客向け提案書","#documents",true],["資金・ローン計画","#documents",true],["複数物件比較","#portfolio",true],["帳票管理","#documents",true],["業務改善KPI","#kpi",true],["データ更新状況","#sources",true],["設定","",false]
 ] as const;
 
 export default function AppShell({children}:{children:ReactNode}){

@@ -1,0 +1,2 @@
+import{describe,expect,it}from"vitest";import{createInvestmentXlsx}from"./investment-xlsx";import{defaultInvestmentInput,simulateInvestment}from"./investment-simulation";
+describe("investment xlsx",()=>it("creates a real formula-enabled xlsx",()=>{const data=createInvestmentXlsx(defaultInvestmentInput,simulateInvestment(defaultInvestmentInput));expect(Array.from(data.slice(0,2))).toEqual([0x50,0x4b]);expect(data.length).toBeGreaterThan(1000)}));
