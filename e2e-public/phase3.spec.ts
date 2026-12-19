@@ -1,0 +1,2 @@
+import{test,expect}from"@playwright/test";
+test("Phase 3 transaction view preserves responsive public UI",async({page})=>{await page.goto("./");await expect(page.getByRole("heading",{name:"地域別・不動産取引価格"})).toBeVisible();await expect(page.getByText("取引価格は未取得です",{exact:true})).toBeVisible();await expect(page.getByText("国土交通省 不動産情報ライブラリ XIT001",{exact:false})).toBeVisible();const overflow=await page.evaluate(()=>document.documentElement.scrollWidth>document.documentElement.clientWidth);expect(overflow).toBe(false)});
