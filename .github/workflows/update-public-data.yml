@@ -13,6 +13,8 @@ jobs:
     runs-on: ubuntu-latest
     env:
       REINFOLIB_API_KEY: ${{ secrets.REINFOLIB_API_KEY }}
+      REINFOLIB_YEAR: "2025"
+      REINFOLIB_AREA: "13"
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -22,6 +24,9 @@ jobs:
       - name: Fetch Real Estate Information Library when configured
         if: ${{ env.REINFOLIB_API_KEY != '' }}
         run: python scripts/fetch_reinfolib.py
+      - name: Report optional API status
+        if: ${{ env.REINFOLIB_API_KEY == '' }}
+        run: echo "REINFOLIB_API_KEY is not configured; preserving the previous transaction dataset."
       - name: Commit only validated generated data
         run: |
           git config user.name "github-actions[bot]"
