@@ -1,5 +1,40 @@
 import { expect, test } from "@playwright/test";
 import {readFile} from "node:fs/promises";
+test("顧客別総合提案書をPDFと14シートのXLSXで出力する", async ({page}, info) => {
+  test.setTimeout(60000);
+  await page.goto("/#focus-finance");
+  const desk = page.locator("#focus-finance");
+  await desk.getByRole("button", {name:"匿名架空デモ"}).click();
+  await desk.getByText("顧客別総合投資シミュレーター", {exact:true}).first().click();
+  const customer = page.locator("#customer-investment");
+  await customer.getByLabel("台帳から選択").selectOption({label:"匿名デモレジデンス（架空）（区分マンション）"});
+  await customer.getByLabel("購入年月").fill("2027-01");
+  await customer.getByLabel("購入諸費用合計").fill("500000");
+  await customer.getByLabel("借入額").fill("0");
+  await customer.getByText("顧客別総合投資提案書を出力", {exact:true}).click();
+  const report = customer.getByRole("region", {name:"顧客別総合投資提案書"});
+  await expect(report.getByRole("button", {name:"提案書XLSXダウンロード"})).toBeDisabled();
+  await customer.getByLabel("顧客条件と選択した融資条件の記載を確認した").check();
+  await report.getByRole("button", {name:"提案書プレビュー"}).click();
+  await expect(report.getByRole("cell", {name:"32,500,000", exact:true}).first()).toBeVisible();
+  for (const format of ["XLSX", "PDF"]) {
+    const pending = page.waitForEvent("download");
+    await report.getByRole("button", {name:`提案書${format}ダウンロード`}).click();
+    const download = await pending;
+    expect(download.suggestedFilename()).toBe(`顧客別総合投資提案書.${format.toLowerCase()}`);
+    const path = info.outputPath(`customer.${format.toLowerCase()}`);
+    await download.saveAs(path);
+    const bytes = await readFile(path);
+    if (format === "XLSX") {
+      const parts = unzipSync(bytes);
+      expect(Object.keys(parts).filter((key) => key.startsWith("xl/worksheets/"))).toHaveLength(14);
+      expect(strFromU8(parts["xl/worksheets/sheet3.xml"])).toContain('<c r="E2"><v>32500000</v></c>');
+      expect(strFromU8(parts["xl/workbook.xml"])).not.toContain("社内");
+    } else {
+      expect((await PDFDocument.load(bytes)).getPageCount()).toBeGreaterThanOrEqual(14);
+    }
+  }
+});
 test("公的家賃統計と将来賃料シナリオを確認できる", async ({page}) => {
   await page.goto("/#focus-finance");
   const desk = page.locator("#focus-finance");

@@ -3,19 +3,26 @@
 import { useState } from "react";
 import { compareRepayment, monthLabel, type RepaymentPurchase, type Strategy, type ExtraPayment } from "@/lib/repayment-strategy";
 import { annualTaxImpact, conservativeTaxReserve, type TaxCustomer, type TaxPurchase } from "@/lib/customer-tax";
+import CustomerProposal from "./CustomerProposal";
+import type { RentReportSummary } from "./RentMarket";
+import { housingRent, monthlyRent, privateRentIndex, type RentAssumption } from "@/lib/rent-market";
+import type { ReportSheet, Value } from "@/lib/proposal-report";
 
 const strategies: Strategy[] = ["通常", "任意", "高金利優先", "少額残債優先", "指定順", "完済物件連鎖"];
 const yen = (n: number) => Math.round(n).toLocaleString("ja-JP") + "円";
 const date = (n: number | null) => n != null && Number.isFinite(n) ? monthLabel(n) : "借入なし";
 
-export default function RepaymentStrategies({ purchases, taxCustomer, age, onEdit }: {
+export default function RepaymentStrategies({ purchases, taxCustomer, age, onEdit, report }: {
   purchases: TaxPurchase[]; taxCustomer: TaxCustomer | null; age: number | null; onEdit: (index: number, patch: Partial<RepaymentPurchase>) => void;
+  report?: { assumptions: Value[][]; loans: Value[][]; rentMatches: RentReportSummary[];
+    rentCases: { label: string; assumptions: (RentAssumption | null)[] }[] };
 }) {
   const [share, setShare] = useState(0);
   const [reserve, setReserve] = useState(0);
   const [externalBudget, setExternalBudget] = useState(0);
   const [selected, setSelected] = useState<Strategy>("完済物件連鎖");
   const [useTax, setUseTax] = useState(false);
+  const [reportReady, setReportReady] = useState(false);
   const taxesReady = taxCustomer && purchases.every((purchase) => purchase.tax);
   const taxes = useTax && taxesReady ? conservativeTaxReserve(taxCustomer, purchases) : undefined;
   const cases = strategies.map((strategy) => compareRepayment(purchases, strategy, share, reserve, externalBudget, taxes));
@@ -58,8 +65,77 @@ export default function RepaymentStrategies({ purchases, taxCustomer, age, onEdi
   const maxBalance = Math.max(1, ...cases.flatMap((scenario) => scenario.months.map((month) => month.balance)));
   const balanceAtAge = (scenario: typeof current, target: number) =>
     age == null || target < age ? "対象外" : yen(scenario.months[Math.floor((target - age) * 12)]?.balance ?? 0);
+  const sheets: ReportSheet[] = [];
+  if (reportReady && report) {
+    const add = (title: string, rows: Value[][], options: Partial<Omit<ReportSheet, "title" | "rows">> = {}) =>
+      sheets.push({ title, rows: rows.map((row) => row.map((value) => ({ value }))), ...options });
+    const names = purchases.map((p, index) => p.name || `物件 ${index + 1}`);
+    const sum = (items: TaxPurchase[], key: "price" | "loan" | "costs") => items.reduce((total, p) => total + (p[key] ?? 0), 0);
+    add("顧客・計算前提", [["項目", "入力値・前提"], ["提案概要", `${purchases.length}物件の購入・返済計画`],
+      ...report.assumptions, ["戦略", selected], ["比較暦年", taxYear], ["自動充当割合（%）", share],
+      ["月次修繕準備金（円）", reserve], ["追加返済資金上限（円）", externalBudget],
+      ["返済用税差額確保", taxes ? "適用" : "未適用"]], { preview: true });
+    add("物件一覧", [["物件", "購入年月", "購入価格（円）", "現況年賃料（円）", "年運営費（円）"],
+      ...purchases.map((p, i) => [names[i], p.startMonth, p.price, p.annualRent, p.annualExpenses])], { preview: true });
+    add("資金計画", [["物件", "購入価格（円）", "諸費用（円）", "借入額（円）", "必要自己資金（円）"],
+      ...purchases.map((p, i) => [names[i], p.price, p.costs, p.loan, (p.price ?? 0) + (p.costs ?? 0) - (p.loan ?? 0)])], { preview: true });
+    add("融資比較", [["物件番号", "金融機関", "商品", "借入額（円）", "適用金利（%）", "期間（年）", "確認日"], ...report.loans]);
+    add("購入戸数別比較", [["戸数", "購入額（円）", "借入（円）", "自己資金（円）", "平均月返済（円）", "年賃料（円）", "年経費（円）", "税前CF（円）", "税後CF（円）", "所得税（円）", "住民税割（円）", "税額差（円）"],
+      ...Array.from({ length: purchases.length + 1 }, (_, count) => {
+        const subset = purchases.slice(0, count), row = scenarios[count], detail = row && "payment" in row ? row : null;
+        return [count, sum(subset, "price"), sum(subset, "loan"), sum(subset, "price") + sum(subset, "costs") - sum(subset, "loan"),
+          detail ? detail.payment / 12 : count === 0 ? 0 : null, detail?.rent ?? null, detail?.expenses ?? null,
+          row?.beforeCF ?? null, row?.afterCF ?? null, row?.after.national ?? null, row?.after.local ?? null, row?.delta ?? null];
+      })], { preview: true });
+    add("月次収支", [["年月", "賃料（円）", "運営費（円）", "返済（円）", "繰上（円）", "手数料（円）", "税確保（円）", "税前CF（円）", "確保後CF（円）", "残債（円）"],
+      ...current.months.map((m) => [monthLabel(m.key), m.rent, m.expenses, m.payment, m.extra, m.fees, taxes ? m.taxReserve : null, m.cashFlow + m.taxReserve, m.cashFlow, m.balance])], { pdfRows: 12 });
+    add("年次収支", [["年", "賃料（円）", "運営費（円）", "返済（円）", "繰上（円）", "税前CF（円）", "税後CF（円）", "累積税後CF（円）", "残債（円）"],
+      ...years.map((year, index) => {
+        const row = annual[index];
+        const months = current.months.filter((month) => Math.floor(month.key / 12) === year);
+        const sumMonth = (key: "rent" | "expenses" | "payment" | "extra") => months.reduce((total, month) => total + month[key], 0);
+        return [year, sumMonth("rent"), sumMonth("expenses"), sumMonth("payment"), sumMonth("extra"),
+          months.reduce((total, month) => total + month.cashFlow + month.taxReserve, 0), row?.afterCF ?? null, row?.cumulative ?? null, months.at(-1)?.balance ?? 0];
+      })]);
+    add("節税比較", [["年", "購入前税額（円）", "購入後税額（円）", "所得税（円）", "復興税（円）", "住民税所得割（円）", "税額差（円）"],
+      ...annual.map((r) => [r.year, r.before.total, r.after.total, r.after.national, r.after.reconstruction, r.after.local, r.delta])]);
+    add("減価償却", [["年", "減価償却（円）", "借入利息（円）", "不動産所得（円）"],
+      ...annual.map((r) => [r.year, r.depreciation, r.interest, r.after.propertyIncome])]);
+    add("繰り上げ返済", [["戦略", "完済年月", "完済年齢", "利息（円）", "削減利息（円）", "手数料（円）", "追加自己資金（円）", "累積CF（円）", "60歳残債", "65歳残債"],
+      ...cases.map((row, i) => [strategies[i], date(row.lastPayoff), age != null && Number.isFinite(row.lastPayoff) ? age + (row.lastPayoff - row.months[0].key) / 12 : null,
+        row.interest, baseline.interest - row.interest, row.fees, row.injection, row.cumulative, balanceAtAge(row, 60), balanceAtAge(row, 65)])],
+      { preview: true, chart: { label: "合算残債推移（円）", series: [0, 1, 5].map((i) => ({ label: strategies[i], values: cases[i].months.map((m) => m.balance) })) } });
+    add("連鎖返済", [["年月", "合算残高（円）", "任意繰上（円）", "余剰CFからの自動繰上（円）", ...names.map((name) => `${name} 残高（円）`)],
+      ...cases[5].months.map((m) => [monthLabel(m.key), m.balance, m.manualPrincipal, m.automaticPrincipal, ...m.balances])], { pdfRows: 12 });
+    add("家賃データ", [["種別", "年・期間", "値", "件数", "築古中央値（円）", "築古件数", "条件"],
+      ...privateRentIndex.map(([year, value]) => ["全国民営家賃指数", year, value]),
+      ...housingRent.map(([year, value]) => ["全国借家平均（円）", year, value]),
+      ...report.rentMatches.map((match) => [`${match.property} ${match.kind}`, match.period, match.median, match.count, match.olderMedian, match.olderCount, match.level])]);
+    add("将来家賃シナリオ", [["仮定", "物件", "35年後月額（円）", "変動率（%）", "空室率（%）", `${taxYear}年税後CF（円）`, "全体完済"],
+      ...report.rentCases.flatMap(({ label, assumptions }) => {
+        const complete = assumptions.every((a) => a != null);
+        const scenario = purchases.map((p, i) => ({ ...p, rentAssumption: assumptions[i] ?? undefined }));
+        const result = complete ? compareRepayment(scenario, selected, share, reserve, externalBudget,
+          taxes && taxCustomer ? conservativeTaxReserve(taxCustomer, scenario) : undefined) : null;
+        const after = result && taxesReady ? annualRows(result, scenario, [taxYear])[0].afterCF : null;
+        return assumptions.map((a, i) => [label, names[i], a ? monthlyRent(0, 420, a) : null, a?.change ?? null, a?.vacancy ?? null,
+          i === 0 ? after : null, i === 0 && result ? date(result.lastPayoff) : null] as Value[]);
+      })], { preview: true });
+    add("出典・注意事項", [["項目", "出典・制約"],
+      ["帳票形式", "入力値と計算結果の控え。Excel内で条件を変更しても再計算されません。変更はWebで行い再出力してください。"],
+      ["月次・連鎖", "PDFの月次・連鎖明細は先頭12か月。XLSXには全期間を収録。繰上は自動と任意の合計。"],
+      ["税務", "令和8年分所得税・令和9年度住民税所得割の概算。税確保額は実際の納税額・納税月と異なります。"],
+      ["家賃", "全国統計と許諾済み事例は別集計。個別物件の比較可能な30年実測系列は未収録。将来賃料は仮定による参考シミュレーション。"],
+      ["全国指数・2026年12月取得", "https://www.e-stat.go.jp/stat-search/file-download?fileKind=1&statInfId=000032103938"],
+      ["住宅・土地統計調査・2026年12月取得", "https://www.stat.go.jp/info/t-news/pdf/2502.pdf#page=3"],
+      ["税制", "https://www.nta.go.jp/users/gensen/2026kiso/index.htm"]]);
+  }
   return <section aria-label="繰り上げ返済の戦略比較">
     <h4>繰り上げ返済の戦略比較</h4>
+    {report && <details><summary>顧客別総合投資提案書を出力</summary>
+      <label><input type="checkbox" checked={reportReady} onChange={(event) => setReportReady(event.target.checked)} />顧客条件と選択した融資条件の記載を確認した</label>
+      <CustomerProposal title="顧客別総合投資提案書" sheets={sheets.length ? sheets : null} />
+    </details>}
     <p>{taxes ? "税負担を見込んだ返済試算です。" : "税引前の返済試算です。"} 年間運営経費には管理費・修繕積立金・固定資産税を含め、未反映の空室損失は賃料に織り込んでください。自動返済は当月の余剰内、任意返済は当月余剰と追加資金枠の範囲内で行います。</p>
     <p>完済翌月から連鎖を開始します。指定順は購入物件の入力順、ボーナス返済は対象月ごとに年次予定を登録します。顧客年齢は最初の購入月を基準にした概算です。</p>
     <div className="focusForm">

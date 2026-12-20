@@ -4,7 +4,8 @@ import { monthlyCashFlow } from "./monthly-cash-flow";
 
 export type Value = string | number | null;
 export type ReportCell = { value: Value; formula?: string };
-export type ReportSheet = { title: string; rows: ReportCell[][] };
+export type ReportSheet = { title: string; rows: ReportCell[][]; pdfRows?: number; preview?: boolean;
+  chart?: { label: string; series: { label: string; values: number[] }[] } };
 export type ProposalPlan = {
   label: string;
   input: InvestmentInput;

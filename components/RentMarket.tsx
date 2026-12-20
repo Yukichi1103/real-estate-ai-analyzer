@@ -20,7 +20,9 @@ function RentChart({ points, label }: { points: readonly (readonly [number, numb
   </svg>;
 }
 
-export default function RentMarket({ targets }: { targets: { label: string; target: RentalTarget }[] }) {
+export type RentReportSummary = { property: string; kind: string; count: number; median: number | null; olderCount: number; olderMedian: number | null; period: string; level: string };
+
+export default function RentMarket({ targets, onReport }: { targets: { label: string; target: RentalTarget }[]; onReport?: (rows: RentReportSummary[]) => void }) {
   const [records, setRecords] = useState<RentalObservation[]>([]);
   const [loaded, setLoaded] = useState("");
   const [error, setError] = useState("");
@@ -63,6 +65,13 @@ export default function RentMarket({ targets }: { targets: { label: string; targ
       <label>調査終了月<input type="month" value={to} onChange={(event) => setTo(event.target.value)} /></label>
     </div>
     <p>比較対象 {matches.length}件 ／ {similarityLevels[level]}</p>
+    {onReport && <button onClick={() => onReport(kinds.map((kind) => {
+      const current = matches.filter((row) => row.kind === kind);
+      const old = older.filter((row) => row.kind === kind);
+      return { property: targets[selected]?.label ?? "未確認", kind, count: current.length,
+        median: median(current.map((row) => row.rent)), olderCount: old.length, olderMedian: median(old.map((row) => row.rent)),
+        period: `${from}〜${to}（築古 ${recentFrom}〜${to}）`, level: similarityLevels[level] };
+    }))}>比較件数と中央値を帳票へ反映</button>}
     <p>30年間の比較可能な実測データが揃わない場合は、取得した年の事例だけを表示します。</p>
     {!matches.length && <p>30年間の比較可能な実測データなし。物件の市区町村、面積、築年等と取込事例を確認してください。</p>}
     {kinds.map((kind) => {

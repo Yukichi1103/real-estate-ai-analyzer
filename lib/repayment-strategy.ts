@@ -31,7 +31,7 @@ export function compareRepayment(purchases: RepaymentPurchase[], strategy: Strat
     const rentFor = (s: typeof states[number]) => monthlyRent(s.purchase.annualRent ?? 0, key - s.start, s.purchase.rentAssumption);
     const net = (s: typeof states[number]) => rentFor(s) - (s.purchase.annualExpenses ?? 0) / 12;
     const released = active.filter((s) => s.paidOff != null && s.paidOff < key).reduce((sum, s) => sum + Math.max(0, net(s)), 0);
-    let payment = 0, extra = 0, fees = 0;
+    let payment = 0, extra = 0, fees = 0, manualPrincipal = 0;
     const interestByProperty = states.map(() => 0);
     const equity = active.filter((s) => key === s.start).reduce((sum, s) =>
       sum + (s.purchase.price ?? 0) + (s.purchase.costs ?? 0) - (s.purchase.loan ?? 0), 0);
@@ -69,6 +69,7 @@ export function compareRepayment(purchases: RepaymentPurchase[], strategy: Strat
         apply(s, Math.min(requested, Math.max(0, manualBudget - (s.purchase.extraFee ?? 0))));
       }
       const manualCost = extra + fees;
+      manualPrincipal = extra;
       injection += Math.max(0, manualCost - Math.max(0, available));
       if (strategy !== "任意") {
         let budget = Math.max(0, Math.min(available - manualCost, strategy === "完済物件連鎖" ? released : Infinity))
@@ -91,7 +92,7 @@ export function compareRepayment(purchases: RepaymentPurchase[], strategy: Strat
     const cashFlow = netOperations - reserve - payment - extra - fees;
     cumulative += cashFlow - equity;
     const balances = states.map((s) => key >= s.start ? s.balance : 0);
-    months.push({ key, cashFlow, cumulative, payment, extra, fees, netOperations, rent, expenses, interestByProperty,
+    months.push({ key, cashFlow, cumulative, payment, extra, fees, manualPrincipal, automaticPrincipal: extra - manualPrincipal, netOperations, rent, expenses, interestByProperty,
       taxReserve: taxReserve?.(key) ?? 0, equity, balance: balances.reduce((sum, balance) => sum + balance, 0), balances });
   }
   const lastPayoff = Math.max(...states.map((s) => s.paidOff ?? -Infinity));

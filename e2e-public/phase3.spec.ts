@@ -1,4 +1,28 @@
 import{test,expect}from"@playwright/test";
+test("顧客別総合提案書をPDFと14シートのXLSXで出力する", async ({page}, info) => {
+  test.setTimeout(60000);
+  await page.goto("./#focus-finance");
+  const desk = page.locator("#focus-finance");
+  await desk.getByRole("button", {name:"匿名架空デモ"}).click();
+  await desk.getByText("顧客別総合投資シミュレーター", {exact:true}).first().click();
+  const customer = page.locator("#customer-investment");
+  await customer.getByLabel("台帳から選択").selectOption({label:"匿名デモレジデンス（架空）（区分マンション）"});
+  await customer.getByLabel("購入年月").fill("2027-01");
+  await customer.getByLabel("購入諸費用合計").fill("500000");
+  await customer.getByLabel("借入額").fill("0");
+  await customer.getByText("顧客別総合投資提案書を出力", {exact:true}).click();
+  const report = customer.getByRole("region", {name:"顧客別総合投資提案書"});
+  await expect(report.getByRole("button", {name:"提案書XLSXダウンロード"})).toBeDisabled();
+  await customer.getByLabel("顧客条件と選択した融資条件の記載を確認した").check();
+  await report.getByRole("button", {name:"提案書プレビュー"}).click();
+  await expect(report.getByRole("cell", {name:"32,500,000", exact:true}).first()).toBeVisible();
+  for (const format of ["XLSX", "PDF"]) {
+    const pending = page.waitForEvent("download");
+    await report.getByRole("button", {name:`提案書${format}ダウンロード`}).click();
+    const download = await pending;
+    expect(download.suggestedFilename()).toBe(`顧客別総合投資提案書.${format.toLowerCase()}`);
+  }
+});
 test("公的家賃統計と将来賃料シナリオを確認できる", async ({page}) => {
   await page.goto("./#focus-finance");
   const desk = page.locator("#focus-finance");

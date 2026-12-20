@@ -6,7 +6,7 @@ import { propertyOperations, type FocusProperty, type LoanProduct } from "@/lib/
 import RepaymentStrategies from "./RepaymentStrategies";
 import type { RepaymentPurchase } from "@/lib/repayment-strategy";
 import type { PropertyTaxInput, TaxCustomer, TaxPurchase } from "@/lib/customer-tax";
-import RentMarket from "./RentMarket";
+import RentMarket, { type RentReportSummary } from "./RentMarket";
 import { exampleChanges, monthlyRent, scenarioNames, type RentScenario } from "@/lib/rent-market";
 
 const blank: Purchase = { name: "", price: null, costs: null, annualRent: null, annualExpenses: null,
@@ -24,10 +24,14 @@ const numberField = (label: string, value: number | null, change: (n: number | n
 
 export default function CustomerInvestment({ properties, products }: { properties: FocusProperty[]; products: LoanProduct[] }) {
   const [slots, setSlots] = useState<Slot[]>([{ ...blank }]);
+  const [rentReport, setRentReport] = useState<RentReportSummary[]>([]);
   const [customer, setCustomer] = useState<Record<string, number | null>>({});
   const [spouse, setSpouse] = useState<"なし" | "あり" | "70歳以上">("なし");
   const [confirmed, setConfirmed] = useState(false);
-  const update = (index: number, patch: Partial<Slot>) => setSlots((old) => old.map((p, i) => i === index ? { ...p, ...patch } : p));
+  const update = (index: number, patch: Partial<Slot>) => {
+    if ("propertyId" in patch || "startMonth" in patch || "name" in patch) setRentReport([]);
+    setSlots((old) => old.map((p, i) => i === index ? { ...p, ...patch } : p));
+  };
   const customerField = (label: string) => numberField(label, customer[label] ?? null, (value) => setCustomer((old) => ({ ...old, [label]: value })));
   const modeledSlots = slots.map((slot) => ({ ...slot, rentAssumption: slot.scenario && slot.grossRent != null ? {
     grossAnnual: slot.grossRent, change: slot.changes?.[slot.scenario] ?? exampleChanges[slot.scenario],
@@ -155,7 +159,7 @@ export default function CustomerInvestment({ properties, products }: { propertie
       </fieldset>;
     })}
     <button disabled={slots.length >= 3} onClick={() => setSlots((old) => [...old, { ...blank }])}>購入物件を追加</button>
-    <RentMarket targets={rentTargets} />
+    <RentMarket targets={rentTargets} onReport={setRentReport} />
     <h4>購入計画の合計</h4>
     {total ? <><p>物件価格 {yen(total.price)} ／ 借入 {yen(total.loan)} ／ 必要自己資金 {yen(total.equity)} ／ 総利息 {yen(total.interest)}</p>
       {customer.自己資金 != null && <p>自己資金差額 {yen(customer.自己資金 - total.equity)}（負数は不足）</p>}
@@ -169,7 +173,20 @@ export default function CustomerInvestment({ properties, products }: { propertie
           </tr>)}</tbody></table></div>
       </details>
     </> : <p>全物件の条件を入力すると合計を表示します。</p>}
-    {total && <RepaymentStrategies purchases={taxPurchases} taxCustomer={taxCustomer} age={customer["年齢"] ?? null} onEdit={update} />}
+    {total && <RepaymentStrategies purchases={taxPurchases} taxCustomer={taxCustomer} age={customer["年齢"] ?? null} onEdit={update}
+      report={{
+        rentMatches: rentReport,
+        assumptions: [["給与年収（円）", customer["年収"] ?? null], ["扶養人数", customer["扶養人数"] ?? null],
+          ["自己資金（円）", customer["自己資金"] ?? null], ["年齢", customer["年齢"] ?? null],
+          ["社会保険料（円）", customer["年間社会保険料"] ?? null], ["既存借入残高（円）", customer["既存借入残高"] ?? null]],
+        loans: slots.map((slot, index) => {
+          const product = eligibleProducts.find((item) => item.id === slot.productId);
+          return [index + 1, product?.institution ?? "手入力", product?.productName ?? null, slot.loan, slot.rate, slot.years, product?.confirmedAt ?? null];
+        }),
+        rentCases: scenarioNames.map((label) => ({ label, assumptions: slots.map((slot) => slot.grossRent == null ? null : ({
+          grossAnnual: slot.grossRent, change: slot.changes?.[label] ?? exampleChanges[label], vacancy: slot.vacancy?.[label] ?? 0,
+        })) })),
+      }} />}
     <p>返済は入力金利が継続する元利均等の試算です。商品条件への適合や融資承認の判定は別途確認してください。</p>
   </section>;
 }

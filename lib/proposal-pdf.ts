@@ -10,12 +10,13 @@ export async function createCustomerPdf(sheets: ReportSheet[]) {
   let sequence = 0;
   for (const { title, rows } of sheets) {
     // Monthly and rent-roll detail is available in the workbook.
-    if (title === "月次収支" || title === "レントロール") continue;
+    const options = sheets.find((sheet) => sheet.title === title)!;
+    if (options.pdfRows === 0 || (options.pdfRows == null && (title === "月次収支" || title === "レントロール"))) continue;
     const columns = rows[0].length;
     const landscape = columns >= 6;
     const width = landscape ? 842 : 595;
     const height = landscape ? 595 : 842;
-    const entries = rows.slice(1);
+    const entries = rows.slice(1, options.pdfRows == null ? undefined : options.pdfRows + 1);
     const pageSize = landscape ? 15 : 24;
     for (let offset = 0; offset < Math.max(1, entries.length); offset += pageSize) {
       const canvas = document.createElement("canvas");
@@ -47,7 +48,7 @@ export async function createCustomerPdf(sheets: ReportSheet[]) {
           const left = j === 0 ? 32 : 32 + firstWidth + (j - 1) * otherWidth;
           const available = (j === 0 ? firstWidth : otherWidth) - 10;
           const text = displayReportValue(value);
-          if ((i === 0 || (title === "計算前提・出典" && j === 1)) && ctx.measureText(text).width > available) {
+          if ((i === 0 || ((title === "計算前提・出典" || title === "出典・注意事項") && j === 1)) && ctx.measureText(text).width > available) {
             let split = 1;
             while (split < text.length && ctx.measureText(text.slice(0, split + 1)).width <= available) split++;
             ctx.fillText(text.slice(0, split), left + 5, top + 10);
@@ -88,6 +89,28 @@ export async function createCustomerPdf(sheets: ReportSheet[]) {
           ctx.fillText(`1年目 ${displayReportValue(values[0] / 10000)}万円`, left, top + 220);
           ctx.fillText(`${values.length}年目 ${displayReportValue(values.at(-1)! / 10000)}万円`, width - 160, top + 220);
         }
+      }
+      if (options.chart && offset === 0 && entries.length <= 8) {
+        const { label, series } = options.chart;
+        const top = 365, left = 42, chartWidth = width - 84;
+        const max = Math.max(1, ...series.flatMap(({values}) => values));
+        ctx.font = 'bold 10px "Yu Gothic", "Meiryo", sans-serif';
+        ctx.fillStyle = "#142238";
+        ctx.fillText(label, left, top);
+        series.forEach(({label: name, values}, index) => {
+          ctx.strokeStyle = ["#142238", "#967343", "#17745b"][index % 3];
+          ctx.setLineDash(index === 1 ? [4, 3] : []);
+          ctx.beginPath();
+          values.forEach((value, i) => {
+            const x = left + i * chartWidth / Math.max(1, values.length - 1);
+            const y = top + 148 - value / max * 120;
+            if (i) ctx.lineTo(x, y); else ctx.moveTo(x, y);
+          });
+          ctx.stroke();
+          ctx.fillStyle = ctx.strokeStyle;
+          ctx.fillText(name, left + index * 125, top + 170);
+        });
+        ctx.setLineDash([]);
       }
       ctx.fillStyle = "#64748b";
       ctx.font = '9px "Yu Gothic", "Meiryo", sans-serif';
