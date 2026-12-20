@@ -15,6 +15,21 @@ test("繰り上げ返済戦略を比較できる", async ({page}) => {
   await strategies.getByLabel("自動充当割合（%）").fill("100");
   await expect(strategies.getByRole("row", {name:/高金利優先/})).toBeVisible();
   await expect(strategies.getByRole("img", {name:"通常・任意・連鎖の合算残高推移"})).toBeVisible();
+  const taxToggle = strategies.getByLabel("概算税負担を確保して返済する");
+  await expect(taxToggle).toBeDisabled();
+  await workspace.getByLabel("年収", {exact:true}).fill("6000000");
+  await workspace.getByLabel("扶養人数", {exact:true}).fill("0");
+  await workspace.getByText("税務用の詳細条件", {exact:true}).click();
+  await workspace.getByLabel("年間社会保険料").fill("800000");
+  await workspace.getByLabel("扶養・配偶者の適用要件と入力した税務条件を確認した").check();
+  await workspace.getByText("物件別の税務前提", {exact:true}).click();
+  await workspace.getByLabel("建物取得価額（税務）").fill("10000000");
+  await workspace.getByLabel("確認済み耐用年数").fill("20");
+  await workspace.getByLabel("年間必要経費（利息・償却を除く）").fill("250000");
+  await workspace.getByLabel("土地取得借入利息の割合（%）").fill("50");
+  await taxToggle.check();
+  await expect(strategies.getByRole("row", {name:/^0戸/})).toBeVisible();
+  await expect(strategies.getByRole("row", {name:/^1戸/})).toBeVisible();
 });
 test("customer investment opens in the published property desk", async ({ page }) => {
   await page.goto("./#focus-finance");

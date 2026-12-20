@@ -3,6 +3,7 @@ import type { Purchase } from "./customer-investment";
 export type ExtraPayment = { month: string; amount: number; repeat: "一回" | "毎月" | "毎年" };
 export type RepaymentPurchase = Purchase & { extras?: ExtraPayment[]; extraFee?: number; reducePayment?: boolean };
 export type Strategy = "通常" | "任意" | "高金利優先" | "少額残債優先" | "指定順" | "完済物件連鎖";
+export type TaxReserve = (monthKey: number) => number;
 
 const monthKey = (date: string) => {
   const [year, month] = date.split("-").map(Number);
@@ -12,7 +13,7 @@ export const monthLabel = (key: number) => `${Math.floor(key / 12)}-${String(key
 const installment = (balance: number, rate: number, months: number) =>
   rate === 0 ? balance / months : balance * rate / -Math.expm1(-months * Math.log1p(rate));
 
-export function compareRepayment(purchases: RepaymentPurchase[], strategy: Strategy, share: number, monthlyReserve: number, externalBudget = 0) {
+export function compareRepayment(purchases: RepaymentPurchase[], strategy: Strategy, share: number, monthlyReserve: number, externalBudget = 0, taxReserve?: TaxReserve) {
   const states = purchases.map((purchase) => {
     const balance = purchase.loan ?? 0;
     const rate = (purchase.rate ?? 0) / 1200;
@@ -29,11 +30,13 @@ export function compareRepayment(purchases: RepaymentPurchase[], strategy: Strat
     const net = (s: typeof states[number]) => ((s.purchase.annualRent ?? 0) - (s.purchase.annualExpenses ?? 0)) / 12;
     const released = active.filter((s) => s.paidOff != null && s.paidOff < key).reduce((sum, s) => sum + Math.max(0, net(s)), 0);
     let payment = 0, extra = 0, fees = 0;
+    const interestByProperty = states.map(() => 0);
     const equity = active.filter((s) => key === s.start).reduce((sum, s) =>
       sum + (s.purchase.price ?? 0) + (s.purchase.costs ?? 0) - (s.purchase.loan ?? 0), 0);
     for (const s of active) {
       if (s.balance <= 0) continue;
       const interest = s.balance * s.rate;
+      interestByProperty[states.indexOf(s)] = interest;
       const principal = key - s.start + 1 >= s.term ? s.balance : Math.min(s.balance, Math.max(0, s.payment - interest));
       s.balance -= principal;
       s.interest += interest;
@@ -51,7 +54,7 @@ export function compareRepayment(purchases: RepaymentPurchase[], strategy: Strat
       if (s.balance === 0) s.paidOff = key;
       else if (s.purchase.reducePayment) s.payment = installment(s.balance, s.rate, Math.max(1, s.start + s.term - key - 1));
     };
-    const reserve = active.length ? monthlyReserve : 0;
+    const reserve = active.length ? monthlyReserve + Math.max(0, taxReserve?.(key) ?? 0) : 0;
     const available = active.reduce((sum, s) => sum + net(s), 0) - payment - reserve;
     if (strategy !== "通常") {
       for (const s of active) {
@@ -80,11 +83,14 @@ export function compareRepayment(purchases: RepaymentPurchase[], strategy: Strat
         }
       }
     }
-    const netOperations = active.reduce((sum, s) => sum + net(s), 0);
+    const rent = active.reduce((sum, s) => sum + (s.purchase.annualRent ?? 0) / 12, 0);
+    const expenses = active.reduce((sum, s) => sum + (s.purchase.annualExpenses ?? 0) / 12, 0);
+    const netOperations = rent - expenses;
     const cashFlow = netOperations - reserve - payment - extra - fees;
     cumulative += cashFlow - equity;
     const balances = states.map((s) => key >= s.start ? s.balance : 0);
-    months.push({ key, cashFlow, cumulative, payment, extra, fees, netOperations, balance: balances.reduce((sum, balance) => sum + balance, 0), balances });
+    months.push({ key, cashFlow, cumulative, payment, extra, fees, netOperations, rent, expenses, interestByProperty,
+      taxReserve: taxReserve?.(key) ?? 0, equity, balance: balances.reduce((sum, balance) => sum + balance, 0), balances });
   }
   const lastPayoff = Math.max(...states.map((s) => s.paidOff ?? -Infinity));
   return { months, states, injection, cumulative, lastPayoff,
