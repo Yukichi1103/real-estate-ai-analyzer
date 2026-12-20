@@ -68,6 +68,7 @@ const demo = (type: FocusType): FocusProperty =>
         source: "公開版・匿名架空デモ",
       };
 export default function FocusPropertyFinance() {
+  const [customerWorkspaceOpened, setCustomerWorkspaceOpened] = useState(false);
   const [type, setType] = useState<FocusType>("区分マンション"),
     [items, setItems] = useState<FocusProperty[]>([]),
     [products, setProducts] = useState<LoanProduct[]>([]),
@@ -211,8 +212,8 @@ export default function FocusPropertyFinance() {
         <span className="tag">重点開発</span>
       </div>
       <div className="focusPanel">
-        <details><summary>顧客別総合投資シミュレーター</summary>
-          <CustomerInvestment properties={items} products={products} />
+        <details onToggle={(event) => { if (event.currentTarget.open) setCustomerWorkspaceOpened(true); }}><summary>顧客別総合投資シミュレーター</summary>
+          {customerWorkspaceOpened && <CustomerInvestment properties={items} products={products} />}
         </details>
         {property && <>
           <PropertyOperationsEditor key={`operations-${property.id}`} property={property} update={update} />
