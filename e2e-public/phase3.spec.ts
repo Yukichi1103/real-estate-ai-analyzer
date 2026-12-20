@@ -1,4 +1,19 @@
 import{test,expect}from"@playwright/test";
+test("public customer proposal downloads directly", async ({ page }) => {
+  await page.goto("./#focus-finance");
+  const desk = page.locator("#focus-finance");
+  await desk.getByRole("button", { name: "匿名架空デモ" }).click();
+  await desk.getByLabel("購入諸費用合計").fill("0");
+  await desk.getByRole("button", { name: "融資プランを追加" }).click();
+  await desk.getByText("融資プラン 1の条件・年次返済").click();
+  await desk.getByLabel("顧客向け帳票に含める").check();
+  for (const format of ["PDF", "XLSX"]) {
+    const event = page.waitForEvent("download");
+    await desk.getByRole("button", { name: `提案書${format}ダウンロード` }).click();
+    const download = await event;
+    expect(download.suggestedFilename()).toMatch(new RegExp(`\\.${format.toLowerCase()}$`));
+  }
+});
 test("rent roll updates the public finance desk", async ({ page }) => {
   await page.goto("./#focus-finance");
   const desk = page.locator("#focus-finance");
