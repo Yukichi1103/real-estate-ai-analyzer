@@ -7,8 +7,11 @@ import { createProposalWorkbook } from "@/lib/investment-xlsx";
 
 export default function CustomerProposal({ sheets, title = "顧客向け投資提案書" }: { sheets: ReportSheet[] | null; title?: string }) {
   const [preview, setPreview] = useState(false);
+  const [sheetTitle, setSheetTitle] = useState("");
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
+  const previewSheets = sheets?.filter((sheet) => sheetTitle ? sheet.title === sheetTitle :
+    sheet.preview ?? ["物件概要", "購入資金計画", "融資比較", "売却戦略"].includes(sheet.title));
   const download = async (format: "pdf" | "xlsx") => {
     if (!sheets) return;
     setBusy(true);
@@ -36,7 +39,10 @@ export default function CustomerProposal({ sheets, title = "顧客向け投資�
     <button disabled={!sheets || busy} onClick={() => void download("xlsx")}>提案書XLSXダウンロード</button>
     {message && <p role="status">{message}</p>}
     {preview && sheets && <article aria-label="提案書プレビュー">
-      {sheets.filter((sheet) => sheet.preview ?? ["物件概要", "購入資金計画", "融資比較", "売却戦略"].includes(sheet.title)).map((sheet) => (
+      <label>表示する帳票<select value={sheetTitle} onChange={(event) => setSheetTitle(event.currentTarget.value)}>
+        <option value="">主要項目</option>{sheets.map((sheet) => <option key={sheet.title}>{sheet.title}</option>)}
+      </select></label>
+      {previewSheets?.map((sheet) => (
         <section key={sheet.title}><h4>{sheet.title}</h4><div className="longTable"><table>
           <thead><tr>{sheet.rows[0].map((c, i) => <th key={i}>{displayReportValue(c.value)}</th>)}</tr></thead>
           <tbody>{sheet.rows.slice(1).map((row, i) => <tr key={i}>{row.map((c, j) => <td key={j}>{displayReportValue(c.value)}</td>)}</tr>)}</tbody>

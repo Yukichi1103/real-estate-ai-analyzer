@@ -4,9 +4,25 @@ import { strFromU8, unzipSync } from "fflate";
 import { PDFDocument } from "pdf-lib";
 import { displayReportValue } from "../lib/proposal-pdf";
 
+const titles = ["顧客・計算前提", "物件一覧", "資金計画", "融資比較", "購入戸数別比較", "月次収支", "年次収支", "節税比較",
+  "減価償却", "繰り上げ返済", "連鎖返済", "家賃データ", "将来家賃シナリオ", "出典・注意事項"];
+
 for (const count of [1, 2, 3]) {
   test(count + "戸の異なる購入月・融資条件を総合投資提案書に反映する", async ({ page }, info) => {
     test.setTimeout(90000);
+    await page.addInitScript(() => {
+      const numerical: Record<string, string[]> = {};
+      let active = "";
+      Object.defineProperty(window, "__pdfNumbers", { value: numerical });
+      const fill = CanvasRenderingContext2D.prototype.fillText;
+      CanvasRenderingContext2D.prototype.fillText = function (text, x, y, maxWidth?) {
+        if (x === 32 && y === 78) active = text.replace(/（続き）$/, "");
+        if (active && maxWidth != null && y >= 168 && (y - 143) % 25 === 0 && /^-?[\d,]+(?:\.\d+)?$/.test(text))
+          (numerical[active] ??= []).push(text);
+        if (maxWidth == null) fill.call(this, text, x, y);
+        else fill.call(this, text, x, y, maxWidth);
+      };
+    });
     await page.goto("./#focus-finance");
     await page.locator("#focus-finance").getByText("顧客別総合投資シミュレーター", { exact: true }).first().click();
     const customer = page.locator("#customer-investment");
@@ -50,6 +66,32 @@ for (const count of [1, 2, 3]) {
     const xlsx = unzipSync(await readFile(workbookPath));
     const sheets = Object.keys(xlsx).filter((key) => /^xl\/worksheets\/sheet\d+.xml$/.test(key));
     expect(sheets).toHaveLength(14);
+    const expectedPdf: Record<string, string[]> = {};
+    const preview = proposal.getByRole("article", { name: "提案書プレビュー" });
+    for (const [index, title] of titles.entries()) {
+      await preview.getByLabel("表示する帳票").selectOption(title);
+      const xml = strFromU8(xlsx["xl/worksheets/sheet" + (index + 1) + ".xml"]);
+      expect(xml).not.toMatch(/社内仕入れ価格|社内想定利益|API_SECRET/);
+      const expected = await page.evaluate((xml) =>
+        [...new DOMParser().parseFromString(xml,"application/xml").querySelectorAll("row")].map((row) =>
+          [...row.querySelectorAll("c")].map((cell) => ({
+            col: cell.getAttribute("r")!.charCodeAt(0) - 65,
+            value: cell.getAttribute("t") === "inlineStr" ? cell.querySelector("t")!.textContent! : Number(cell.querySelector("v")!.textContent),
+          }))), xml);
+      const table = preview.getByRole("table");
+      await expect(preview.getByRole("heading", { name: title, exact: true })).toBeVisible();
+      const web = await table.evaluate((element) =>
+        [...element.querySelectorAll("tr")].map((row) => [...row.querySelectorAll("td,th")].map((cell) => cell.textContent)));
+      expect(web.length, title).toBe(expected.length);
+      const incompatible = expected.flatMap((row, r) => [
+        ...row.filter(({col,value}) => web[r]?.[col] !== displayReportValue(value)),
+        ...web[r].flatMap((value, col) => !row.some((cell) => cell.col === col) && value !== "未確認" ? [{col,value}] : []),
+      ]);
+      expect(incompatible.slice(0,10), title).toEqual([]);
+      const pdfRows = title === "月次収支" || title === "連鎖返済" ? expected.slice(1,13) : expected.slice(1);
+      expectedPdf[title] = pdfRows.flatMap((row) => row.filter(({value}) => typeof value === "number").map(({value}) => displayReportValue(value)));
+    }
+    await preview.getByLabel("表示する帳票").selectOption("");
     for (const sheet of sheets) {
       const content = strFromU8(xlsx[sheet]);
       expect(content).toContain('<pane ySplit="1"');
@@ -73,5 +115,7 @@ for (const count of [1, 2, 3]) {
     await (await pdfEvent).saveAs(pdfPath);
     const pdf = await PDFDocument.load(await readFile(pdfPath));
     expect(pdf.getPageCount()).toBeGreaterThanOrEqual(14);
+    const drawn = await page.evaluate(() => (window as unknown as {__pdfNumbers: Record<string,string[]>}).__pdfNumbers);
+    for (const title of titles) expect(drawn[title] ?? [], title).toEqual(expectedPdf[title]);
   });
 }

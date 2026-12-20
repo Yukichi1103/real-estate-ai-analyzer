@@ -1,4 +1,5 @@
 import {unzipSync,strFromU8} from "fflate";
+import type { SheetPage } from "./sales-sheet";
 
 const decode=(data:ArrayBuffer)=>new TextDecoder("utf-8").decode(data);
 const xmlText=(xml:string)=>{
@@ -40,21 +41,25 @@ export async function readSpreadsheet(buffer:ArrayBuffer){
  return readSpreadsheetSheets(buffer).map((sheet)=>sheet.text).join("\n");
 }
 
-export async function readPdfPages(buffer:ArrayBuffer, tableRows=false,
- scan?: (page:import("pdfjs-dist").PDFPageProxy, index:number)=>Promise<{text:string; confidence:number}>,
- maxPages=Infinity){
+export async function openLocalPdf(buffer:ArrayBuffer){
  const pdfjs=await import("pdfjs-dist/legacy/build/pdf.mjs");
  pdfjs.GlobalWorkerOptions.workerSrc=new URL("pdfjs-dist/legacy/build/pdf.worker.min.mjs",import.meta.url).toString();
- const task=pdfjs.getDocument({data:new Uint8Array(buffer),useWorkerFetch:false});
+ return pdfjs.getDocument({data:new Uint8Array(buffer),useWorkerFetch:false});
+}
+
+export async function readPdfPages(buffer:ArrayBuffer, tableRows=false,
+ scan?: (page:import("pdfjs-dist").PDFPageProxy, index:number)=>Promise<SheetPage[]>,
+ maxPages=Infinity){
+ const task=await openLocalPdf(buffer);
  try {
  const doc=await task.promise;
  if(doc.numPages>maxPages)throw new Error("PDFは1ファイル " + maxPages + " ページまでです。");
- const pages:{text:string;location:string;ocr?:boolean;confidence?:number}[]=[];
+ const pages:SheetPage[]=[];
  for(let i=1;i<=doc.numPages;i++){
   const page=await doc.getPage(i),content=await page.getTextContent();
   const location=i+" ページ";
   const flat=content.items.map(item=>("str" in item?item.str:"")).join(" ");
-  if(scan && !/\p{L}/u.test(flat)){pages.push({...await scan(page,i), location, ocr:true});continue;}
+  if(scan && !/\p{L}/u.test(flat)){pages.push(...await scan(page,i));continue;}
   if(!tableRows){pages.push({text:flat,location});continue;}
   const lines=new Map<number,{x:number;right:number;text:string}[]>();
   for(const item of content.items){

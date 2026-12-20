@@ -110,6 +110,28 @@ html[data-theme="dark"] .loanDesk h3 {
   font-size: 8px;
   color: var(--muted);
 }
+.salesReviewGrid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 1rem;
+  align-items: start;
+}
+.salesReviewGrid > .focusForm { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.salesOriginal { position: sticky; top: 4.75rem; min-width: 0; }
+.salesPreviewTools { display: flex; gap: .75rem; flex-wrap: wrap; margin-block: .5rem; }
+.salesPreviewScroll { overflow: auto; max-height: 65vh; border: 1px solid #c5a572; background: #eef0f3; }
+.salesPreviewSurface { position: relative; }
+.salesPreviewSurface canvas, .salesPreviewSurface img { width: 100%; max-width: none; vertical-align: top; }
+.salesEvidence { position: absolute; outline: 2px solid #895b15; background: #e5b15240; pointer-events: none; }
+.salesField { min-width: 0; overflow-wrap: anywhere; }
+.salesField ul { padding-inline-start: 1rem; }
+.salesField li { margin-block: .25rem; }
+.salesField li button { font-size: .82rem; text-align: left; max-width: 100%; }
+.salesIssue { display: block; font-weight: 700; }
+@media (max-width: 850px) {
+  .salesReviewGrid, .salesReviewGrid > .focusForm { grid-template-columns: minmax(0, 1fr); }
+  .salesOriginal { position: static; }
+}
 .focusForm input,
 .focusForm select,
 .customerMatch input,

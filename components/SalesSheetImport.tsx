@@ -3,14 +3,16 @@
 import { useState } from "react";
 import { propertyLabels } from "@/lib/property-document";
 import { readSalesSheet } from "@/lib/sales-sheet-reader";
-import { salesSheetCandidates, sheetIdentity, sheetKeys, sheetNumber, type SheetFields, type SheetKey } from "@/lib/sales-sheet";
+import { candidateValueKey, numericSheetKeys, salesSheetCandidates, sheetFieldIssue, sheetIdentity, sheetKeys, sheetNumber, type SheetFields, type SheetKey, type SheetRegion } from "@/lib/sales-sheet";
+import SalesSheetPreview from "./SalesSheetPreview";
 
 type Draft = {
   name: string; fields: SheetFields; candidates: ReturnType<typeof salesSheetCandidates>;
   approved: boolean; error?: string;
+  file: File; pages: number; page: number; reviewed: Partial<Record<SheetKey, boolean>>;
+  region?: SheetRegion; showOriginal?: boolean;
 };
 const labels = { ...propertyLabels, landShare: "土地割合（%）", buildingShare: "建物割合（%）" };
-const numeric: SheetKey[] = ["walkMinutes", "salePrice", "currentRent", "askingRent", "managementFee", "repairReserve", "exclusiveArea", "landShare", "buildingShare", "propertyTax"];
 
 export default function SalesSheetImport({ capacity, existing, onApply }: {
   capacity: number; existing: SheetFields[]; onApply: (fields: SheetFields[]) => void;
@@ -18,7 +20,7 @@ export default function SalesSheetImport({ capacity, existing, onApply }: {
   const [drafts, setDrafts] = useState<Draft[]>([]);
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
-  const selected = drafts.filter((draft) => draft.approved);
+  const selected = drafts.filter((draft) => draft.approved || (draft.reviewed.propertyName && draft.reviewed.address));
   const update = (index: number, patch: Partial<Draft>) => setDrafts((old) => old.map((draft, i) => i === index ? { ...draft, ...patch } : draft));
   const ingest = async (list: File[]) => {
     if (!list.length || busy) return;
@@ -31,18 +33,20 @@ export default function SalesSheetImport({ capacity, existing, onApply }: {
     for (const file of list) {
       try {
         setMessage(file.name + " を端末内で読み取っています。");
-        const candidates = salesSheetCandidates(await readSalesSheet(file, setMessage));
+        const pages = await readSalesSheet(file, setMessage);
+        const candidates = salesSheetCandidates(pages);
         const fields: SheetFields = {};
         const ambiguous = (["propertyName", "address"] as const).some((key) =>
-          new Set((candidates[key] ?? []).map(({ value }) => value)).size > 1);
+          new Set((candidates[key] ?? []).filter((value) => !value.ocr).map(({ value }) => value)).size > 1);
         for (const key of sheetKeys) {
           const values = candidates[key] ?? [];
-          if (!ambiguous && new Set(values.map((candidate) => candidate.value)).size === 1) fields[key] = values[0].value;
+          if (!ambiguous && new Set(values.map((candidate) => candidateValueKey(key, candidate.value))).size === 1) fields[key] = values[0].value;
         }
-        results.push({ name: file.name, fields, candidates, approved: false,
+        results.push({ name: file.name, file, page: 1, pages: new Set(pages.map(({location}) => location)).size,
+          fields, candidates, approved: false, reviewed: {},
           error: ambiguous ? "複数の物件名・所在地候補があります。単一物件のファイルに分けるか、原本から該当物件の値のみ入力してください。" : undefined });
       } catch {
-        results.push({ name: file.name, fields: {}, candidates: {}, approved: false,
+        results.push({ name: file.name, file, page: 1, pages: 1, fields: {}, candidates: {}, approved: false, reviewed: {},
           error: "読み取れませんでした。形式・容量（20 MB）・PDFページ数（12ページ）を確認するか、原本を見て入力してください。" });
       }
     }
@@ -53,12 +57,14 @@ export default function SalesSheetImport({ capacity, existing, onApply }: {
   const apply = () => {
     const known = new Set(existing.map(sheetIdentity).filter((key) => key !== "|"));
     if (!selected.length || selected.length > capacity) return;
-    for (const { fields } of selected) {
+    const reviewedFields: SheetFields[] = [];
+    for (const draft of selected) {
+      const fields: SheetFields = Object.fromEntries(sheetKeys.filter((key) => draft.reviewed[key]).map((key) => [key, draft.fields[key]]));
       if (!fields.propertyName?.trim() || !fields.address?.trim()) {
         setMessage("重複確認のため、物件名と所在地を入力してください。区分は部屋番号まで含めてください。");
         return;
       }
-      if (numeric.some((key) => fields[key]?.trim() && sheetNumber(key, fields[key]) == null)) {
+      if (numericSheetKeys.some((key) => fields[key]?.trim() && sheetNumber(key, fields[key]) == null)) {
         setMessage("数値の単位と内容を確認してください。未確認の項目は空欄にしてください。");
         return;
       }
@@ -74,9 +80,10 @@ export default function SalesSheetImport({ capacity, existing, onApply }: {
         return;
       }
       known.add(key);
+      reviewedFields.push(fields);
     }
-    onApply(selected.map(({ fields }) => fields));
-    setDrafts((old) => old.filter((draft) => !draft.approved));
+    onApply(reviewedFields);
+    setDrafts((old) => old.filter((draft) => !selected.includes(draft)));
     setMessage(selected.length + "件を購入物件に反映しました。");
   };
   return <details><summary>販売図面から購入物件を追加</summary>
@@ -90,19 +97,31 @@ export default function SalesSheetImport({ capacity, existing, onApply }: {
     <p role="status" aria-live="polite">{message}</p>
     {drafts.map((draft, index) => <details key={index} open={!draft.approved}><summary>{draft.name} ／ {draft.approved ? "承認済み" : "要確認"}</summary>
       {draft.error && <p>{draft.error}</p>}
+      <button type="button" onClick={() => update(index, { showOriginal: !draft.showOriginal })}>{draft.showOriginal ? "原本を閉じる" : "抽出結果と原本を並べる"}</button>
+      <div className={draft.showOriginal ? "salesReviewGrid" : undefined}>
+      {draft.showOriginal && <SalesSheetPreview file={draft.file} page={draft.page} pages={draft.pages} region={draft.region}
+        setPage={(page) => update(index, { page, region: undefined })} />}
       <div className="focusForm">{sheetKeys.map((key) => {
         const candidates = draft.candidates[key] ?? [];
-        return <label key={key}>{labels[key]}
+        const issue = sheetFieldIssue(key, draft.fields[key] ?? "");
+        return <div key={key} className="salesField"><label>{labels[key]}
           <input value={draft.fields[key] ?? ""} onChange={(event) => update(index, {
-            fields: { ...draft.fields, [key]: event.currentTarget.value }, approved: false,
-          })} />
-          <small>{candidates.length ? candidates.map((candidate) =>
-            candidate.location + " " + (candidate.ocr ? "OCR（ページ信頼度 " + candidate.confidence + "%） " : "資料記載候補 ") + candidate.value).join(" ／ ") : "資料から未抽出"}
-            {draft.fields[key] && !candidates.some((candidate) => candidate.value === draft.fields[key]) ? " ／ 手動入力" : ""}</small>
-        </label>;
-      })}</div>
+            fields: { ...draft.fields, [key]: event.currentTarget.value }, approved: false, reviewed: { ...draft.reviewed, [key]: false },
+          })} /></label>
+          {issue && <small className="salesIssue">{issue}</small>}
+          {candidates.length ? <ul>{candidates.map((candidate, n) => <li key={n}><button type="button" onClick={() => update(index, {
+            fields: { ...draft.fields, [key]: candidate.value }, approved: false, reviewed: { ...draft.reviewed, [key]: false },
+            page: Number(candidate.location.match(/^\d+/)?.[0] ?? 1), region: candidate.region, showOriginal: true,
+          })}>{candidate.location} {candidate.ocr ? `OCR（${candidate.method}・行スコア ${candidate.confidence ?? "未取得"}）` : "資料記載候補"} {candidate.value}</button></li>)}</ul> :
+            <small>資料から未抽出</small>}
+          <label><input type="checkbox" aria-label={labels[key] + "を確認"} disabled={!draft.fields[key]?.trim()} checked={!!draft.reviewed[key]}
+            onChange={(event) => update(index, { approved: false, reviewed: { ...draft.reviewed, [key]: event.currentTarget.checked } })} />{draft.reviewed[key] ? "確認済み" : "原本と照合する"}</label>
+        </div>;
+      })}</div></div>
+      <p>OCRの行スコアはエンジンの認識指標です。候補の正答確率を表しません。候補ボタンで原本のページを開き、位置を保持できた行を強調します。</p>
       <label><input type="checkbox" checked={draft.approved} disabled={busy}
-        onChange={(event) => update(index, { approved: event.currentTarget.checked })} />原本と照合し、入力した項目を承認する</label>
+        onChange={(event) => update(index, { approved: event.currentTarget.checked, reviewed: event.currentTarget.checked ?
+          Object.fromEntries(sheetKeys.filter((key) => draft.fields[key]?.trim()).map((key) => [key, true])) : {} })} />原本と照合し、入力した項目を承認する</label>
       <button type="button" disabled={busy} onClick={() => setDrafts((old) => old.filter((_, i) => i !== index))}>この資料を除外</button>
     </details>)}
     <button type="button" disabled={busy || !selected.length || capacity < selected.length} onClick={apply}>承認済み物件を反映</button>

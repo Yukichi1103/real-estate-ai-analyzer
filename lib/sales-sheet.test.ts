@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { salesSheetCandidates, sheetIdentity, sheetNumber } from "./sales-sheet";
+import { candidateValueKey, salesSheetCandidates, sheetFieldIssue, sheetIdentity, sheetNumber } from "./sales-sheet";
 
 test("出典ページ付きで候補を残し、推定額・期間の異なる金額を入力候補にしない", () => {
   const fields = salesSheetCandidates([
@@ -12,6 +12,17 @@ test("出典ページ付きで候補を残し、推定額・期間の異なる�
   expect(fields.repairReserve).toBeUndefined();
   expect(sheetNumber("exclusiveArea", fields.exclusiveArea?.[0].value)).toBe(50);
   expect(sheetNumber("managementFee", fields.managementFee?.[0].value)).toBe(0);
+});
+
+test("検証範囲と単位を示し、異なる表記の同額候補を同一視する", () => {
+  expect(candidateValueKey("salePrice", "２４８０万円")).toBe(candidateValueKey("salePrice", "24,800,000円"));
+  expect(sheetFieldIssue("builtDate", "令和元年10月", 2026)).toBeUndefined();
+  expect(sheetFieldIssue("builtDate", "2025年18月", 2026)).toContain("年・月");
+  expect(sheetFieldIssue("exclusiveArea", "3200㎡")).toContain("確認範囲外");
+  expect(sheetFieldIssue("salePrice", "2400ドル")).toContain("単位");
+  expect(sheetFieldIssue("address", "レジデンス")).toContain("自治体名");
+  const rows = salesSheetCandidates([{ text: "販売価格 | 2400", location: "1 ページ", ocr: true }]);
+  expect(rows.salePrice).toBeUndefined();
 });
 
 test("万円・円の混在表記と空欄を区別し、重複候補を正規化する", () => {

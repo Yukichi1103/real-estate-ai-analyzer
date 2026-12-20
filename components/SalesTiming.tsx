@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 
-const stages = ["物件情報入力", "融資条件設定", "収支計算の確認", "税額試算の確認", "PDF・Excel作成"] as const;
+const stages = ["物件情報入力", "OCRの修正・原本照合", "融資条件設定", "収支計算の確認", "税額試算の確認", "PDF・Excel作成"] as const;
 const seconds = (ms: number) => (ms / 1000).toFixed(1) + "秒";
 
 export default function SalesTiming() {
