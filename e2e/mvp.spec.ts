@@ -130,7 +130,7 @@ test("区分と一棟を分離し融資条件未登録を推測しない",async(
  const desk=page.locator("#focus-finance");
  await expect(desk.getByRole("heading",{name:"区分マンション・一棟アパート検索／融資比較"})).toBeVisible();
  await desk.getByRole("button",{name:"匿名架空デモ"}).click();
- await expect(desk.getByText("匿名デモレジデンス（架空）")).toBeVisible();
+ await expect(desk.getByRole("button", { name: /匿名デモレジデンス（架空）/ })).toBeVisible();
  await expect(desk.getByText("融資条件は未登録です。",{exact:false})).toBeVisible();
  await desk.getByRole("button",{name:"ローン商品を追加"}).click();
  await desk.getByLabel("金融機関名 1").fill("確認用金融機関");
