@@ -23,7 +23,7 @@ export function buildCustomerProposal(property: FocusProperty, plans: ProposalPl
   add("物件概要", [
     ["項目", "登録内容"], ["物件名", property.name || null], ["所在地", property.address || null],
     ["物件種別", property.type], ["販売価格（円）", property.askingPrice], ["面積（㎡）", property.area],
-    ["土地面積（㎡）", property.landArea], ["築年月", property.builtDate || property.builtYear || null],
+    ["土地面積（㎡）", property.landArea], ["築年月", property.builtDate || (property.builtYear ? `${property.builtYear}年` : null)],
     ["構造", property.structure || null], ["管理費（月額・円）", property.managementFee],
     ["修繕積立金（月額・円）", property.repairReserve],
   ]);

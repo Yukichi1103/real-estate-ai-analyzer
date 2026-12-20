@@ -47,11 +47,15 @@ export async function createCustomerPdf(sheets: ReportSheet[]) {
           const left = j === 0 ? 32 : 32 + firstWidth + (j - 1) * otherWidth;
           const available = (j === 0 ? firstWidth : otherWidth) - 10;
           const text = displayReportValue(value);
-          if (title === "計算前提・出典" && j === 1 && ctx.measureText(text).width > available) {
+          if ((i === 0 || (title === "計算前提・出典" && j === 1)) && ctx.measureText(text).width > available) {
             let split = 1;
             while (split < text.length && ctx.measureText(text.slice(0, split + 1)).width <= available) split++;
             ctx.fillText(text.slice(0, split), left + 5, top + 10);
             ctx.fillText(text.slice(split), left + 5, top + 21, available);
+            return;
+          }
+          if (typeof value === "number") {
+            ctx.fillText(text, left + 5, top + 16, available);
             return;
           }
           let shortened = text;
