@@ -1,5 +1,24 @@
 import{describe,expect,it}from"vitest";import{defaultInvestmentInput,incomeTax,loanSchedule,simulateInvestment,usedUsefulLife}from"./investment-simulation";
 
+it("applies a variable rate from the chosen month and preserves fixed rates", () => {
+  const loan = { ...defaultInvestmentInput.loans[0], principal: 120_000, annualRate: 0,
+    years: 2, method: "equalPrincipal" as const, rateRise: 12, rateResetMonth: 12 };
+  const variable = loanSchedule({ ...loan, rateType: "variable" });
+  expect(variable[0].interest).toBeCloseTo(650);
+  expect(variable[1].balance).toBe(0);
+  expect(loanSchedule({ ...loan, rateType: "fixed" })[0].interest).toBe(0);
+});
+
+it("reconciles an early exit with residual debt and a sale loss", () => {
+  const input = { ...defaultInvestmentInput, years: 5, salePriceChange: -12, discountRate: 0 };
+  const result = simulateInvestment(input);
+  const last = result.years[4];
+  expect(last.loanBalance).toBeGreaterThan(0);
+  expect(last.saleTax).toBe(0);
+  expect(last.saleNet).toBeCloseTo(last.estimatedSalePrice * (1 - input.saleCostRate / 100) - last.loanBalance);
+  expect(result.npv).toBeCloseTo(last.saleProfitAfterTax);
+});
+
 it("reconciles an early repayment and a 50-year loan through maturity", () => {
   const base = { ...defaultInvestmentInput.loans[0], principal: 600_000, annualRate: 0 };
   const first = { ...base, years: 1, prepayments: [{ month: 1, amount: 550_000 }] };

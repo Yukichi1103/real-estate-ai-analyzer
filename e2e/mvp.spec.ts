@@ -6,6 +6,12 @@ test("複数借入を投資シミュレーターへ反映する", async ({ page 
   await desk.getByRole("button", { name: "匿名架空デモ" }).click();
   await desk.getByLabel("購入諸費用合計").fill("500000");
   await desk.getByLabel("年間運営費合計").fill("300000");
+  await desk.getByLabel("建物取得価格").fill("16000000");
+  await desk.getByLabel("投資前の課税所得").fill("4000000");
+  await desk.getByLabel("償却期間（年）").fill("25");
+  await desk.getByLabel("売却費用率（%）").fill("4");
+  await desk.getByLabel("割引率（%）").fill("3");
+  await desk.getByLabel("売却価格の年変動率（%）").fill("-1");
   await desk.getByRole("button", { name: "融資プランを追加" }).click();
   await desk.getByText("融資プラン 1の条件・年次返済").click();
   await desk.getByLabel("借入額", { exact: true }).fill("20000000");
@@ -15,6 +21,9 @@ test("複数借入を投資シミュレーターへ反映する", async ({ page 
   const simulator = page.locator("#investment-simulator");
   await expect(simulator.getByLabel("ローン2借入金額")).toHaveValue("500000");
   await expect(simulator.getByLabel("自己資金", { exact: true })).toHaveValue("12000000");
+  const profit = await desk.getByRole("row", { name: /税引後投資総利益/ }).first().locator("td").innerText();
+  const displayedProfit = await simulator.locator(".exitCards > div").filter({ hasText: "税引後総利益" }).locator("b").innerText();
+  expect(displayedProfit.replace(/[^\d-]/g, "")).toBe(profit.replace(/[^\d-]/g, ""));
 });
 test("確認済み資料を物件検索へ引き継ぐ", async ({ page }) => {
   await page.goto("/#documents");
