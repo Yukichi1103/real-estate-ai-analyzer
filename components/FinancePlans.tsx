@@ -4,8 +4,10 @@ import { useState } from "react";
 import { loanSchedule, simulateInvestment, defaultInvestmentInput, type InvestmentInput, type InvestmentLoan } from "@/lib/investment-simulation";
 import { propertyOperations, type FocusProperty, type LoanProduct } from "@/lib/property-finance";
 import { summarizeRentRoll } from "@/lib/rent-roll";
+import CustomerProposal from "./CustomerProposal";
+import { buildCustomerProposal, type ProposalPlan } from "@/lib/proposal-report";
 
-type Plan = { id: string; name: string; loans: InvestmentLoan[] };
+type Plan = { id: string; name: string; loans: InvestmentLoan[]; internal: boolean; customerApproved?: boolean };
 const money = (value: number) => Math.round(value).toLocaleString("ja-JP") + "円";
 const newLoan = (): InvestmentLoan => ({
   id: crypto.randomUUID(), name: "物件購入ローン", principal: 0, annualRate: 0, years: 35,
@@ -40,7 +42,7 @@ export default function FinancePlans({ property, products }: { property: FocusPr
   const roll = property.rentRoll?.length ? summarizeRentRoll(property.rentRoll) : null;
   const futureCosts = property.futureCosts ?? [];
   const update = (planId: string, transform: (plan: Plan) => Plan) =>
-    setPlans((old) => old.map((plan) => plan.id === planId ? transform(plan) : plan));
+    setPlans((old) => old.map((plan) => plan.id === planId ? { ...transform(plan), customerApproved: false } : plan));
   const addPlan = () => {
     const product = products.find((item) => item.id === productId);
     if (product && (product.appliedRate == null || product.ltv == null || !product.maxYears || price == null)) return;
@@ -50,7 +52,7 @@ export default function FinancePlans({ property, products }: { property: FocusPr
       principal: price! * product.ltv! / 100, annualRate: product.appliedRate,
       years: Math.min(50, product.maxYears!), rateType: product.rateType === "変動" ? "variable" : "fixed",
     });
-    setPlans((old) => [...old, { id: crypto.randomUUID(), name: product ? loan.name : `融資プラン ${old.length + 1}`, loans: [loan] }]);
+    setPlans((old) => [...old, { id: crypto.randomUUID(), name: product ? loan.name : `融資プラン ${old.length + 1}`, loans: [loan], internal: product?.visibility === "社内限定" }]);
   };
   const rows = plans.map((plan) => {
     const borrowed = plan.loans.reduce((sum, loan) => sum + loan.principal, 0);
@@ -136,6 +138,13 @@ export default function FinancePlans({ property, products }: { property: FocusPr
       change(Number.isFinite(next) ? Math.max(0, Math.min(max ?? Infinity, next)) : null);
     }} /></label>;
 
+  const reportPlans: ProposalPlan[] = rows.flatMap((row) => {
+    const input = row.taxInput ?? row.input;
+    const result = row.exit ?? row.result;
+    const long = row.long ?? row.result;
+    if (!row.plan.customerApproved || row.plan.internal || !input || !result || !long) return [];
+    return [{ label: row.plan.name, input, result, long, taxReady: !!row.taxInput, stress: row.stressed }];
+  });
   return <div className="customerMatch">
     <h3>複数ローン・金融機関別50年収支</h3>
     <p>{property.name || "物件名未取得"}／{property.address || "所在地未取得"}／{property.type}／現況年間賃料 {rent == null ? "未取得" : money(rent)}</p>
@@ -161,6 +170,7 @@ export default function FinancePlans({ property, products }: { property: FocusPr
       <label>融資商品<select value={productId} onChange={(e) => setProductId(e.target.value)}><option value="">手入力</option>{products.filter((p) => p.appliedRate != null && p.ltv != null && p.maxYears && p.source && p.confirmedAt).map((p) => <option key={p.id} value={p.id}>{p.institution} {p.productName}</option>)}</select></label>
     </div>
     <button onClick={addPlan}>融資プランを追加</button>
+    <CustomerProposal sheets={reportPlans.length ? buildCustomerProposal(property, reportPlans, availableEquity) : null} />
     {rows.length > 0 && <div className="longTable"><table><thead><tr><th>プラン</th><th>初期自己資金</th><th>初年度平均月返済</th><th>年間収支</th><th>DSCR</th><th>ストレス後年間収支</th><th>総利息</th></tr></thead><tbody>
       {rows.map(({plan, equity, result, stressed, schedules}) => <tr key={plan.id}><th>{plan.name}</th><td>{equity == null ? "未取得" : equity < 0 ? "借入が資金使途を超過" : money(equity)}</td><td>{money(schedules.reduce((sum, schedule) => sum + (schedule[0]?.payment ?? 0), 0) / 12)}</td><td>{result ? money(result.annualCashFlow) : "算定不能"}</td><td>{result && Number.isFinite(result.dscr) ? result.dscr.toFixed(2) : "—"}</td><td>{stressed == null ? "算定不能" : money(stressed)}</td><td>{money(schedules.flat().reduce((sum, year) => sum + year.interest, 0))}</td></tr>)}
     </tbody></table></div>}
@@ -191,6 +201,10 @@ export default function FinancePlans({ property, products }: { property: FocusPr
       <tr><th>赤字転落条件</th>{rows.map(({plan, threshold}) => <td key={plan.id}>{threshold}</td>)}</tr>
     </tbody></table></div>}
     {rows.map(({ plan, schedules, result, input, taxInput }) => <details key={plan.id}><summary>{plan.name}の条件・年次返済</summary>
+      <label>顧客向け帳票に含める<input type="checkbox" disabled={plan.internal || !input} checked={!!plan.customerApproved} onChange={(event) => {
+        const checked = event.target.checked;
+        setPlans((old) => old.map((p) => p.id === plan.id ? { ...p, customerApproved: checked } : p));
+      }} /></label>
       <button disabled={!input} onClick={() => {
         if (!input) return;
         window.dispatchEvent(new CustomEvent("rea-investment-plan", { detail: taxInput ?? { ...input, landPrice: 0 } }));

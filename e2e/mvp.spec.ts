@@ -1,5 +1,32 @@
 import { expect, test } from "@playwright/test";
 import {readFile} from "node:fs/promises";
+import { strFromU8, unzipSync } from "fflate";
+import { PDFDocument } from "pdf-lib";
+
+test("顧客向け投資提案書をPDFとXLSXで生成する", async ({ page }, info) => {
+  await page.goto("/#focus-finance");
+  const desk = page.locator("#focus-finance");
+  await desk.getByRole("button", { name: "匿名架空デモ" }).click();
+  await desk.getByLabel("購入諸費用合計").fill("500000");
+  await desk.getByRole("button", { name: "融資プランを追加" }).click();
+  await desk.getByText("融資プラン 1の条件・年次返済").click();
+  await desk.getByLabel("借入額", { exact: true }).fill("20000000");
+  await desk.getByLabel("顧客向け帳票に含める").check();
+  await desk.getByRole("button", { name: "提案書プレビュー" }).click();
+  await expect(desk.getByRole("article", { name: "提案書プレビュー" }).getByRole("cell", { name: "12,500,000" })).toBeVisible();
+  const xlsxEvent = page.waitForEvent("download");
+  await desk.getByRole("button", { name: "提案書XLSXダウンロード" }).click();
+  const xlsx = await xlsxEvent;
+  const parts = unzipSync(await readFile((await xlsx.path())!));
+  expect(Object.keys(parts).filter((key) => key.startsWith("xl/worksheets/"))).toHaveLength(10);
+  expect(strFromU8(parts["xl/worksheets/sheet2.xml"])).toContain("<f>B2+C2-D2</f><v>12500000</v>");
+  const pdfEvent = page.waitForEvent("download");
+  await desk.getByRole("button", { name: "提案書PDFダウンロード" }).click();
+  const pdf = await pdfEvent;
+  const filename = info.outputPath("proposal.pdf");
+  await pdf.saveAs(filename);
+  expect((await PDFDocument.load(await readFile(filename))).getPageCount()).toBeGreaterThan(8);
+});
 test("レントロール確認後に現況賃料を融資比較へ反映する", async ({ page }) => {
   await page.goto("/#focus-finance");
   const desk = page.locator("#focus-finance");
