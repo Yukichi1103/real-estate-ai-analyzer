@@ -1,9 +1,14 @@
 import {unzipSync,strFromU8} from "fflate";
 
 const decode=(data:ArrayBuffer)=>new TextDecoder("utf-8").decode(data);
-const xmlText=(xml:string)=>new DOMParser().parseFromString(xml,"application/xml");
+const xmlText=(xml:string)=>{
+ if(/<!DOCTYPE|<!ENTITY/i.test(xml))throw new Error("外部定義を含むXMLは読み取れません。");
+ const doc=new DOMParser().parseFromString(xml,"application/xml");
+ if(doc.getElementsByTagName("parsererror").length)throw new Error("ワークシートのXML形式が不正です。");
+ return doc;
+};
 
-export function readSpreadsheetSheets(buffer:ArrayBuffer){
+export function readSpreadsheetSheets(buffer:ArrayBuffer, ignoreFormulas=false){
  let expanded=0;
  const files=unzipSync(new Uint8Array(buffer),{filter:({name,originalSize})=>{
   if(name!=="xl/sharedStrings.xml"&&!/^xl\/worksheets\/sheet\d+\.xml$/.test(name))return false;
@@ -21,6 +26,7 @@ export function readSpreadsheetSheets(buffer:ArrayBuffer){
    for(const cell of Array.from(row.getElementsByTagName("c"))){
     const column=cell.getAttribute("r")?.match(/^[A-Z]+/)?.[0];
     const index=column?[...column].reduce((total,letter)=>total*26+letter.charCodeAt(0)-64,0)-1:cells.length;
+    if(index>=16384 || (ignoreFormulas && cell.getElementsByTagName("f").length))continue;
     const value=cell.getElementsByTagName("v")[0]?.textContent||"";
     cells[index]=cell.getAttribute("t")==="s"?shared[Number(value)]||"":cell.getAttribute("t")==="inlineStr"?cell.getElementsByTagName("is")[0]?.textContent||"":value;
    }

@@ -4,7 +4,7 @@ import type { SheetPage } from "./sales-sheet";
 export async function readSalesSheet(file: File, progress: (message: string) => void): Promise<SheetPage[]> {
   if (file.size > 20 * 1024 * 1024) throw new Error("1ファイル20 MBまで読み取れます。");
   const ext = file.name.split(".").pop()?.toLowerCase();
-  if (ext === "xlsx") return readSpreadsheetSheets(await file.arrayBuffer());
+  if (ext === "xlsx") return readSpreadsheetSheets(await file.arrayBuffer(), true);
   if (ext !== "pdf" && !["jpeg", "jpg", "png"].includes(ext ?? "")) throw new Error("PDF・JPEG・PNG・XLSXを選択してください。");
   let worker: Awaited<ReturnType<typeof import("tesseract.js").createWorker>> | undefined;
   async function ocr(canvas: HTMLCanvasElement) {
@@ -14,7 +14,7 @@ export async function readSalesSheet(file: File, progress: (message: string) => 
       const path = location.origin + (process.env.NEXT_PUBLIC_BASE_PATH || "") + "/ocr";
       worker = await createWorker("jpn", 1, {
         workerPath: path + "/worker.min.js", corePath: path + "/tesseract-core-lstm.wasm.js",
-        langPath: path, workerBlobURL: false,
+        langPath: path, workerBlobURL: false, cacheMethod: "none",
       });
     }
     progress("端末内で日本語を読み取っています。");

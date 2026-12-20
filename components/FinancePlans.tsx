@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { loanSchedule, simulateInvestment, defaultInvestmentInput, type InvestmentInput, type InvestmentLoan } from "@/lib/investment-simulation";
-import { propertyOperations, type FocusProperty, type LoanProduct } from "@/lib/property-finance";
+import { loanProductQuality, propertyOperations, type FocusProperty, type LoanProduct } from "@/lib/property-finance";
 import { summarizeRentRoll } from "@/lib/rent-roll";
 import CustomerProposal from "./CustomerProposal";
 import { buildCustomerProposal, type ProposalPlan } from "@/lib/proposal-report";
@@ -45,7 +45,7 @@ export default function FinancePlans({ property, products }: { property: FocusPr
     setPlans((old) => old.map((plan) => plan.id === planId ? { ...transform(plan), customerApproved: false } : plan));
   const addPlan = () => {
     const product = products.find((item) => item.id === productId);
-    if (product && (product.appliedRate == null || product.ltv == null || !product.maxYears || price == null)) return;
+    if (productId && (!product || loanProductQuality(product) || product.appliedRate == null || product.ltv == null || !product.maxYears || price == null)) return;
     const loan = newLoan();
     if (product) Object.assign(loan, {
       name: [product.institution, product.productName].join(" / "),
@@ -167,7 +167,7 @@ export default function FinancePlans({ property, products }: { property: FocusPr
       <label>売却価格の年変動率（%）<input type="number" min="-100" step="any" value={salePriceChange ?? ""} onChange={(event) => { const value = event.currentTarget.valueAsNumber; setSalePriceChange(Number.isFinite(value) ? Math.max(-100, value) : null); }} /></label>
       {numeric("用意できる自己資金", availableEquity, setAvailableEquity)}
       <label>並び替え<select value={sort} onChange={(e) => setSort(e.target.value)}>{["収支", "自己資金", "税引後収支", ...horizons.map((year) => `${year}年後投資利益`), "IRR", "NPV", "DSCR", "ストレス後"].map((option) => <option key={option}>{option}</option>)}</select></label>
-      <label>融資商品<select value={productId} onChange={(e) => setProductId(e.target.value)}><option value="">手入力</option>{products.filter((p) => p.appliedRate != null && p.ltv != null && p.maxYears && p.source && p.confirmedAt).map((p) => <option key={p.id} value={p.id}>{p.institution} {p.productName}</option>)}</select></label>
+      <label>融資商品<select value={productId} onChange={(e) => setProductId(e.target.value)}><option value="">手入力</option>{products.filter((p) => p.ltv != null && !loanProductQuality(p)).map((p) => <option key={p.id} value={p.id}>{p.institution} {p.productName}</option>)}</select></label>
     </div>
     <button onClick={addPlan}>融資プランを追加</button>
     <CustomerProposal sheets={reportPlans.length ? buildCustomerProposal(property, reportPlans, availableEquity) : null} />

@@ -5,6 +5,7 @@ import {
   emptyLoanProduct,
   evaluateProperty,
   filterProperties,
+  loanProductQuality,
 } from "./property-finance";
 const condo = {
   ...emptyFocusProperty("区分マンション"),
@@ -66,6 +67,15 @@ describe("focus property and finance", () => {
     );
     expect(result[0].eligibility).toBe("判定不能");
     expect(result[0].monthlyPayment).toBe(0);
+  });
+  it("requires review metadata and only accepts the registered inclusive deadline", () => {
+    const product = { ...emptyLoanProduct(), institution: "架空銀行", productName: "試験用",
+      appliedRate: 0, maxYears: 35, minAge: 20, maxAgeAtMaturity: 80,
+      source: "試験出典", confirmedAt: "2026-01-01", reviewBy: "2026-06-30" };
+    expect(loanProductQuality(product, "2026-06-30")).toBeNull();
+    expect(loanProductQuality(product, "2026-07-01")).toBe("再確認期限切れ");
+    expect(loanProductQuality({ ...product, reviewBy: undefined }, "2026-06-30")).toContain("再確認期限");
+    expect(loanProductQuality(product, "2025-12-31")).toContain("前後関係");
   });
   it("compares zero-interest product accurately", () => {
     const product = {

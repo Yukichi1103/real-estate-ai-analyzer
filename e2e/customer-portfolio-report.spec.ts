@@ -4,7 +4,7 @@ import { strFromU8, unzipSync } from "fflate";
 import { PDFDocument } from "pdf-lib";
 import { displayReportValue } from "../lib/proposal-pdf";
 
-for (const count of [2, 3]) {
+for (const count of [1, 2, 3]) {
   test(count + "戸の異なる購入月・融資条件を総合投資提案書に反映する", async ({ page }, info) => {
     test.setTimeout(90000);
     await page.goto("./#focus-finance");
@@ -45,9 +45,18 @@ for (const count of [2, 3]) {
     const last = comparison.getByRole("row").last().getByRole("cell");
     const xlsxEvent = page.waitForEvent("download");
     await proposal.getByRole("button", { name: "提案書XLSXダウンロード" }).click();
-    const xlsx = unzipSync(await readFile(await (await xlsxEvent).path()));
+    const workbookPath = info.outputPath("customer-" + count + ".xlsx");
+    await (await xlsxEvent).saveAs(workbookPath);
+    const xlsx = unzipSync(await readFile(workbookPath));
     const sheets = Object.keys(xlsx).filter((key) => /^xl\/worksheets\/sheet\d+.xml$/.test(key));
     expect(sheets).toHaveLength(14);
+    for (const sheet of sheets) {
+      const content = strFromU8(xlsx[sheet]);
+      expect(content).toContain('<pane ySplit="1"');
+      expect(content).toContain('<cols>');
+      expect(content).toContain('<row r="1">');
+      expect(content).not.toContain("<f>");
+    }
     const xml = strFromU8(xlsx["xl/worksheets/sheet5.xml"]);
     for (const [index, col] of [..."ABCDEFGHIJKL"].entries()) {
       const value = Number(xml.match(new RegExp('<c r="' + col + (count + 2) + '"><v>([^<]+)</v>'))?.[1]);
@@ -55,6 +64,9 @@ for (const count of [2, 3]) {
     }
     const depreciation = strFromU8(xlsx["xl/worksheets/sheet9.xml"]);
     expect(depreciation).toContain('<c r="B5"><v>0</v></c>');
+    const tax = strFromU8(xlsx["xl/worksheets/sheet8.xml"]);
+    const deltas = Array.from(tax.matchAll(/<c r="G\d+"><v>([^<]+)<\/v>/g), (match) => Number(match[1]));
+    expect(deltas.some((value) => value > 0)).toBe(true);
     const pdfEvent = page.waitForEvent("download");
     await proposal.getByRole("button", { name: "提案書PDFダウンロード" }).click();
     const pdfPath = info.outputPath("customer-" + count + ".pdf");

@@ -77,6 +77,7 @@ export type LoanProduct = {
   expenseLoan: boolean | null;
   source: string;
   confirmedAt: string | null;
+  reviewBy?: string | null;
   visibility: "公開" | "社内限定";
 };
 export type CustomerProfile = {
@@ -185,6 +186,24 @@ export function filterProperties(
         (evaluateProperty(p).grossYield ?? -Infinity) >= q.minYield),
   );
 }
+export function loanProductQuality(product: LoanProduct, today = new Date().toLocaleDateString("sv-SE", { timeZone: "Asia/Tokyo" })) {
+  const missing = [
+    !product.institution.trim() && "金融機関名",
+    !product.productName.trim() && "商品名",
+    !(product.appliedRate != null && Number.isFinite(product.appliedRate) && product.appliedRate >= 0) && "金利",
+    !(product.maxYears != null && Number.isInteger(product.maxYears) && product.maxYears >= 1 && product.maxYears <= 50) && "最長期間",
+    !(product.minAge != null && product.minAge > 0 && product.maxAgeAtMaturity != null && product.maxAgeAtMaturity > product.minAge) && "借入時・完済時年齢",
+    !product.propertyTypes.length && "対象物件種別",
+    !product.source.trim() && "出典",
+    !product.confirmedAt && "確認日",
+    !product.reviewBy && "再確認期限",
+  ].filter(Boolean);
+  if (missing.length) return "要入力・確認: " + missing.join("、");
+  if (product.confirmedAt! > today || product.reviewBy! < product.confirmedAt!) return "確認日と再確認期限の前後関係を確認してください";
+  if (product.reviewBy! < today) return "再確認期限切れ";
+  return null;
+}
+
 function eligibility(
   p: FocusProperty,
   x: LoanProduct,
@@ -238,9 +257,10 @@ function eligibility(
       reasons.push("完済時年齢条件外");
     }
   }
-  if (!x.confirmedAt || !x.source) {
+  const quality = loanProductQuality(x);
+  if (quality) {
     unknown = true;
-    reasons.push("出典または確認日が未登録");
+    reasons.push(quality);
   }
   return {
     result: fail
@@ -407,6 +427,7 @@ export const emptyLoanProduct = (): LoanProduct => ({
   expenseLoan: null,
   source: "",
   confirmedAt: null,
+  reviewBy: null,
   visibility: "公開",
 });
 import { summarizeRentRoll, type FutureCost, type RentUnit } from "./rent-roll";

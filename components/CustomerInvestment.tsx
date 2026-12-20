@@ -2,13 +2,14 @@
 
 import { useState } from "react";
 import { analyzePurchases, indicativeTerm, type Purchase } from "@/lib/customer-investment";
-import { propertyOperations, type FocusProperty, type LoanProduct } from "@/lib/property-finance";
+import { loanProductQuality, propertyOperations, type FocusProperty, type LoanProduct } from "@/lib/property-finance";
 import RepaymentStrategies from "./RepaymentStrategies";
 import type { RepaymentPurchase } from "@/lib/repayment-strategy";
 import type { PropertyTaxInput, TaxCustomer, TaxPurchase } from "@/lib/customer-tax";
 import RentMarket, { type RentReportSummary } from "./RentMarket";
 import { exampleChanges, monthlyRent, scenarioNames, type RentScenario } from "@/lib/rent-market";
 import SalesSheetImport from "./SalesSheetImport";
+import SalesTiming from "./SalesTiming";
 import { sheetNumber, type SheetFields } from "@/lib/sales-sheet";
 
 const blank: Purchase = { name: "", price: null, costs: null, annualRent: null, annualExpenses: null,
@@ -38,7 +39,10 @@ export default function CustomerInvestment({ properties, products }: { propertie
     setSlots((old) => old.map((p, i) => i === index ? { ...p, ...patch } : p));
   };
   const customerField = (label: string) => numberField(label, customer[label] ?? null, (value) => setCustomer((old) => ({ ...old, [label]: value })));
-  const modeledSlots = slots.map((slot) => ({ ...slot, rentAssumption: slot.scenario && slot.grossRent != null ? {
+  const eligibleProducts = products.filter((product) => product.visibility === "公開" && !loanProductQuality(product));
+  const modeledSlots = slots.map((slot) => ({ ...slot,
+    loan: slot.productId && !eligibleProducts.some((product) => product.id === slot.productId) ? null : slot.loan,
+    rentAssumption: slot.scenario && slot.grossRent != null ? {
     grossAnnual: slot.grossRent, change: slot.changes?.[slot.scenario] ?? exampleChanges[slot.scenario],
     vacancy: slot.vacancy?.[slot.scenario] ?? 0,
   } : undefined }));
@@ -46,7 +50,6 @@ export default function CustomerInvestment({ properties, products }: { propertie
   const [calendarYear, setCalendarYear] = useState("");
   const years = [...new Set(months.map((row) => row.month.split("-")[0]))];
   const visibleYear = years.includes(calendarYear) ? calendarYear : years[0];
-  const eligibleProducts = products.filter((product) => product.visibility === "公開" && product.confirmedAt && product.source);
   const dependentCounts = family.map((label) => customer[label] ?? 0) as TaxCustomer["dependents"];
   const counts = [...dependentCounts, customer["16歳未満の扶養人数"] ?? 0];
   const salaryChange = customer["給与変更年"] ?? null;
@@ -86,7 +89,8 @@ export default function CustomerInvestment({ properties, products }: { propertie
   });
   return <section id="customer-investment" className="customerMatch" aria-label="顧客別総合投資シミュレーター">
     <h3>顧客別総合投資シミュレーター</h3>
-    <p>公開版では架空データを入力してください。入力値は画面内で処理し、顧客条件を保存しません。</p>
+    <p><strong>公開デモ専用</strong>。実在する顧客や非公開物件の情報を入力・アップロードしないでください。顧客条件は画面内で処理します。</p>
+    <SalesTiming />
     <h4>投資サマリー</h4>
     <div className="focusForm">
       <p>購入総額 <strong>{yen(slots.every((slot) => slot.price != null) ? slots.reduce((sum, slot) => sum + slot.price!, 0) : null)}</strong></p>
@@ -161,6 +165,7 @@ export default function CustomerInvestment({ properties, products }: { propertie
             loan: selected?.ltv != null && slot.price != null ? Math.min(slot.price * selected.ltv / 100, selected.maxAmount ?? Infinity) : null });
         }}><option value="">手入力</option>{eligibleProducts.filter((p) => !property || p.propertyTypes.includes(property.type)).map((p) =>
           <option key={p.id} value={p.id}>{p.institution} {p.productName}</option>)}</select></label>
+        {slot.productId && !product && <p role="alert">選択した商品の登録条件を再確認するか、手入力へ切り替えてください。この商品の条件では計算を保留しています。</p>}
         {numberField("借入額", slot.loan, (loan) => update(index, { loan }))}
         {numberField("適用金利（%）", slot.rate, (rate) => update(index, { rate }))}
         {numberField("返済期間（年）", slot.years, (years) => update(index, { years }))}

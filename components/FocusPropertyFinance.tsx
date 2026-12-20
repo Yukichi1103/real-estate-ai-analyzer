@@ -4,12 +4,14 @@ import { prefectures } from "@/lib/prefectures";
 import FinancePlans from "./FinancePlans";
 import CustomerInvestment from "./CustomerInvestment";
 import PropertyOperationsEditor from "./PropertyOperationsEditor";
+import { csvCell } from "@/lib/csv-export";
 import {
   compareLoans,
   emptyFocusProperty,
   emptyLoanProduct,
   evaluateProperty,
   filterProperties,
+  loanProductQuality,
   type CustomerProfile,
   type FocusProperty,
   type FocusType,
@@ -185,7 +187,7 @@ export default function FocusPropertyFinance() {
             x.balance5,
             x.balance10,
             x.balance20,
-          ].join(","),
+          ].map(csvCell).join(","),
         ),
       ],
       url = URL.createObjectURL(
@@ -608,11 +610,23 @@ export default function FocusPropertyFinance() {
                   />
                   <input
                     type="date"
+                    aria-label={`条件確認日 ${i + 1}`}
                     value={p.confirmedAt ?? ""}
                     onChange={(e) =>
                       updateLoan(p.id, { confirmedAt: e.target.value || null })
                     }
                   />
+                  <label>再確認期限<input type="date" value={p.reviewBy ?? ""}
+                    onChange={(e) => updateLoan(p.id, { reviewBy: e.target.value || null })} /></label>
+                  <label>借入時の下限年齢<input type="number" min="1" value={p.minAge ?? ""}
+                    onChange={(e) => updateLoan(p.id, { minAge: num(e.target.value) })} /></label>
+                  <label>完済時の上限年齢<input type="number" min="1" value={p.maxAgeAtMaturity ?? ""}
+                    onChange={(e) => updateLoan(p.id, { maxAgeAtMaturity: num(e.target.value) })} /></label>
+                  <fieldset><legend>対象物件種別</legend>{(["区分マンション", "一棟アパート"] as const).map((kind) =>
+                    <label key={kind}><input type="checkbox" checked={p.propertyTypes.includes(kind)} onChange={(e) =>
+                      updateLoan(p.id, { propertyTypes: e.target.checked ? [...p.propertyTypes, kind] : p.propertyTypes.filter((item) => item !== kind) })
+                    } />{kind}</label>)}</fieldset>
+                  <p role="status">{loanProductQuality(p) ?? "必須項目・期限を確認済み"}。商品条件の登録状態であり、融資審査結果は金融機関へ確認してください。</p>
                   <button
                     onClick={() =>
                       setProducts((x) => x.filter((y) => y.id !== p.id))

@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { PDFDocument } from "pdf-lib";
 import { zipSync, strToU8 } from "fflate";
+import { sheetNumber, type SheetKey } from "../lib/sales-sheet";
 
 async function openImport(page: Page) {
   await page.goto("./#focus-finance");
@@ -83,4 +84,73 @@ test("PNG・JPEG・スキャンPDFの日本語OCRが資料を外部送信せず�
   await expect(customer.getByLabel("販売価格（円）", { exact: false })).toHaveCount(3);
   for (const input of await customer.getByLabel("販売価格（円）", { exact: false }).all()) await expect(input).toHaveValue(/2400\s*万円/);
   expect(requests).toEqual([]);
+});
+
+test("合成販売図面の形式別・項目別精度とブラウザ保存を測定する", async ({page, context}, info) => {
+  test.setTimeout(120000);
+  const customer = await openImport(page);
+  const sample = [
+    ["salePrice", "販売価格（円）", "販売価格", "2480万円", true],
+    ["address", "所在地", "所在地", "東京都架空町1丁目2番", false],
+    ["exclusiveArea", "専有面積（㎡）", "専有面積", "54.18㎡", true],
+    ["builtDate", "築年月", "築年月", "2009年6月", false],
+    ["currentRent", "現在賃料（月額・円）", "現況賃料", "93800円", true],
+    ["managementFee", "管理費（月額・円）", "管理費", "7800円", true],
+    ["repairReserve", "修繕積立金（月額・円）", "修繕積立金", "11250円", true],
+    ["propertyTax", "固定資産税（年額・円）", "固定資産税", "47320円", true],
+    ["walkMinutes", "駅徒歩（分）", "駅徒歩", "7分", true],
+    ["layout", "間取り", "間取り", "2LDK", false],
+    ["structure", "構造", "構造", "鉄筋コンクリート造", false],
+  ] as const;
+  const rows = sample.map(([, , label, value]) => [label, value]);
+  const requests: { method: string; url: string }[] = [];
+  const origin = new URL(page.url()).origin;
+  page.on("request", (request) => requests.push({ method: request.method(), url: request.url() }));
+  const browserStorage = () => page.evaluate(async () => ({
+    local: Object.entries(localStorage).sort(), session: Object.entries(sessionStorage).sort(),
+    indexed: (await indexedDB.databases()).map((item) => item.name).sort(),
+    cache: (await caches.keys()).sort(),
+  }));
+  const before = await browserStorage();
+  const formats = await page.evaluate((raw) => {
+    const canvas = document.createElement("canvas");
+    canvas.width = 1480; canvas.height = 1300;
+    const ctx = canvas.getContext("2d")!;
+    ctx.fillStyle = "white"; ctx.fillRect(0,0,1480,1300);
+    ctx.fillStyle = "black"; ctx.font = "54px sans-serif";
+    raw.forEach(([label, value], index) => ctx.fillText(label + "：" + value, 100, 110 + index * 101));
+    return [canvas.toDataURL("image/png"), canvas.toDataURL("image/jpeg", .65)].map((url) => url.split(",")[1]);
+  }, rows);
+  const scan = await PDFDocument.create();
+  const scanImage = await scan.embedPng(Buffer.from(formats[0], "base64"));
+  scan.addPage([740,650]).drawImage(scanImage, {x:0,y:0,width:740,height:650});
+  const fixture = await context.newPage();
+  await fixture.setContent('<meta charset="utf-8">' + rows.map(([label,value]) => '<p>' + label + '：' + value + '</p>').join(""));
+  const textPdf = await fixture.pdf({format:"A4"});
+  await fixture.close();
+  const results: Record<string, Record<string, string>> = {};
+  for (const [name, mimeType, bytes] of [
+    ["text.pdf", "application/pdf", textPdf], ["scan.pdf", "application/pdf", await scan.save()],
+    ["sample.png", "image/png", Buffer.from(formats[0], "base64")], ["sample.jpg", "image/jpeg", Buffer.from(formats[1], "base64")],
+    ["sample.xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", workbook(rows)],
+  ] as const) {
+    await customer.getByLabel("販売図面ファイル").setInputFiles({name, mimeType, buffer:Buffer.from(bytes)});
+    const draft = customer.getByText(name + " ／ 要確認", { exact:true }).locator("..");
+    await expect(draft.getByLabel("原本と照合し、入力した項目を承認する")).toBeEnabled({timeout:35000});
+    const metrics: Record<string,string> = {};
+    for (const [key, label, , expected, numeric] of sample) {
+      const value = await draft.getByRole("textbox", {name: new RegExp("^" + label.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))}).inputValue();
+      const normalized = (text: string) => text.normalize("NFKC").replace(/\s/g,"");
+      metrics[key] = !value ? "未抽出"
+        : numeric ? sheetNumber(key as SheetKey, value) === sheetNumber(key as SheetKey, expected) ? "正答" : "危険な数値誤認識"
+        : normalized(value) === normalized(expected) ? "正答" : "誤抽出";
+    }
+    results[name] = metrics;
+    await draft.getByRole("button", {name:"この資料を除外"}).click();
+  }
+  expect(await browserStorage()).toEqual(before);
+  expect(requests.filter(({method,url}) => method !== "GET" || !url.startsWith(origin + "/"))).toEqual([]);
+  expect(requests.some(({url}) => url.includes("/ocr/"))).toBe(true);
+  console.log("PHASE8-OCR " + info.project.name + " " + JSON.stringify(results));
+  await info.attach("phase8-ocr", {body:JSON.stringify(results),contentType:"application/json"});
 });
