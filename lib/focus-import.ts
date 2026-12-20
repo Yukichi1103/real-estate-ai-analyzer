@@ -25,6 +25,7 @@ export function propertyFromDocument(record: PropertyRecord, type: FocusType) {
     landArea: readNumber(record.landArea, "m2"),
     builtYear: Number(record.builtDate.normalize("NFKC").match(/^\s*(\d{4})(?!\d)/)?.[1]) || null,
     structure: record.structure,
+    builtDate: record.builtDate,
     floorPlan: record.layout,
     units: readNumber(record.totalUnits, "戸"),
     managementCompany: record.managementCompany,

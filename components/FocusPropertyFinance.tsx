@@ -2,6 +2,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { prefectures } from "@/lib/prefectures";
 import FinancePlans from "./FinancePlans";
+import PropertyOperationsEditor from "./PropertyOperationsEditor";
 import {
   compareLoans,
   emptyFocusProperty,
@@ -209,7 +210,7 @@ export default function FocusPropertyFinance() {
         <span className="tag">重点開発</span>
       </div>
       <div className="focusPanel">
-        {property && <FinancePlans key={property.id} property={property} products={products} />}
+        {property && <><PropertyOperationsEditor key={property.id} property={property} update={update} /><FinancePlans key={property.id} property={property} products={products} /></>}
         {incoming && <div className="focusEmpty" role="status">
           <p>{incoming.name || incoming.address} · {incoming.type}</p>
           {duplicate && <p>同名・同住所の登録候補があります。別の住戸か確認してください。</p>}

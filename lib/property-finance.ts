@@ -2,6 +2,11 @@ import { loanSchedule, type RepaymentMethod } from "./investment-simulation";
 
 export type FocusType = "区分マンション" | "一棟アパート";
 export type FocusProperty = {
+  rentRoll?: RentUnit[];
+  futureCosts?: FutureCost[];
+  builtDate?: string;
+  acquisitionLandPrice?: number | null;
+  acquisitionBuildingPrice?: number | null;
   id: string;
   type: FocusType;
   name: string;
@@ -115,34 +120,39 @@ export type LoanComparison = {
 };
 
 const n = (v: number | null) => v ?? 0;
+export function propertyOperations(p: FocusProperty) {
+  const roll = p.type === "一棟アパート" && p.rentRoll?.length ? summarizeRentRoll(p.rentRoll) : null;
+  const condo = p.type === "区分マンション";
+  return {
+    currentAnnual: roll ? roll.current == null ? null : roll.current * 12
+      : condo ? p.occupancy === "空室" ? 0 : p.monthlyRent == null ? null : p.monthlyRent * 12 : p.annualCurrentRent,
+    fullAnnual: roll ? roll.full == null ? null : roll.full * 12
+      : condo ? (p.askingRent ?? p.monthlyRent) == null ? null : (p.askingRent ?? p.monthlyRent)! * 12 : p.annualFullRent,
+    annualExpense: condo ? p.managementFee == null || p.repairReserve == null ? null : (p.managementFee + p.repairReserve) * 12 : p.annualOperatingCost,
+    occupancy: roll ? roll.occupied / roll.units * 100 : null,
+  };
+}
 export function evaluateProperty(p: FocusProperty): PropertyEvaluation {
   const reasons: string[] = [];
   if (!p.askingPrice || p.askingPrice <= 0) reasons.push("売出価格が未取得");
-  const annual =
-    p.type === "区分マンション"
-      ? (p.monthlyRent ?? p.askingRent ?? null) == null
-        ? null
-        : n(p.monthlyRent ?? p.askingRent) * 12
-      : (p.annualCurrentRent ?? p.annualFullRent);
+  const operations = propertyOperations(p);
+  const annual = operations.currentAnnual;
   if (annual == null) reasons.push("賃料が未取得");
-  const operating =
-    p.type === "区分マンション"
-      ? (n(p.managementFee) + n(p.repairReserve)) * 12
-      : p.annualOperatingCost;
+  const operating = operations.annualExpense;
   if (operating == null) reasons.push("運営経費が未取得");
   const noi = annual == null || operating == null ? null : annual - operating;
   const price = p.askingPrice;
-  const occupancy =
+  const occupancy = operations.occupancy ?? (
     p.type === "一棟アパート" && p.units && p.occupiedUnits != null
       ? (p.occupiedUnits / p.units) * 100
       : p.occupancy === "賃貸中"
         ? 100
         : p.occupancy === "空室"
           ? 0
-          : null;
+          : null);
   return {
     available: !!price && annual != null,
-    grossYield: price && annual != null ? (annual / price) * 100 : null,
+    grossYield: price && operations.fullAnnual != null ? (operations.fullAnnual / price) * 100 : null,
     netYield: price && noi != null ? (noi / price) * 100 : null,
     noi,
     dscr: null,
@@ -399,3 +409,4 @@ export const emptyLoanProduct = (): LoanProduct => ({
   confirmedAt: null,
   visibility: "公開",
 });
+import { summarizeRentRoll, type FutureCost, type RentUnit } from "./rent-roll";

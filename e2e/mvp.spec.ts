@@ -1,5 +1,19 @@
 import { expect, test } from "@playwright/test";
 import {readFile} from "node:fs/promises";
+test("レントロール確認後に現況賃料を融資比較へ反映する", async ({ page }) => {
+  await page.goto("/#focus-finance");
+  const desk = page.locator("#focus-finance");
+  await desk.getByRole("button", { name: "一棟アパート", exact: true }).click();
+  await desk.getByRole("button", { name: "匿名架空デモ" }).click();
+  await desk.getByText("一棟アパートのレントロール", { exact: true }).click();
+  await desk.getByLabel("レントロール取込").setInputFiles({
+    name: "synthetic-rent-roll.csv", mimeType: "text/csv",
+    buffer: Buffer.from("部屋番号,間取り,専有面積,現況賃料,共益費,入居状況,契約期間,空室月数,募集賃料\n101,1K,20,50000,2000,入居,,0,\n102,1K,20,,2000,空室,,3,60000"),
+  });
+  await desk.getByRole("button", { name: "確認済みレントロールを登録" }).click();
+  await expect(desk.getByText(/現況年間賃料 624,000円/)).toBeVisible();
+  await expect(desk.getByRole("alert")).toContainText("物件全体の登録値と部屋明細に差");
+});
 test("複数借入を投資シミュレーターへ反映する", async ({ page }) => {
   await page.goto("/#focus-finance");
   const desk = page.locator("#focus-finance");

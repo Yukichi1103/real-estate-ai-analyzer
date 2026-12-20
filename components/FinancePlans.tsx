@@ -2,7 +2,8 @@
 
 import { useState } from "react";
 import { loanSchedule, simulateInvestment, defaultInvestmentInput, type InvestmentInput, type InvestmentLoan } from "@/lib/investment-simulation";
-import type { FocusProperty, LoanProduct } from "@/lib/property-finance";
+import { propertyOperations, type FocusProperty, type LoanProduct } from "@/lib/property-finance";
+import { summarizeRentRoll } from "@/lib/rent-roll";
 
 type Plan = { id: string; name: string; loans: InvestmentLoan[] };
 const money = (value: number) => Math.round(value).toLocaleString("ja-JP") + "円";
@@ -32,10 +33,12 @@ export default function FinancePlans({ property, products }: { property: FocusPr
   const [sort, setSort] = useState("収支");
   const [productId, setProductId] = useState("");
   const price = property.askingPrice;
-  const rent = property.type === "区分マンション"
-    ? property.monthlyRent == null ? null : property.monthlyRent * 12
-    : property.annualCurrentRent;
-  const expense = annualExpense ?? (property.type === "一棟アパート" ? property.annualOperatingCost : null);
+  const operations = propertyOperations(property);
+  const rent = operations.currentAnnual;
+  const expense = annualExpense ?? operations.annualExpense;
+  const recordedBuildingPrice = buildingPrice ?? property.acquisitionBuildingPrice ?? null;
+  const roll = property.rentRoll?.length ? summarizeRentRoll(property.rentRoll) : null;
+  const futureCosts = property.futureCosts ?? [];
   const update = (planId: string, transform: (plan: Plan) => Plan) =>
     setPlans((old) => old.map((plan) => plan.id === planId ? transform(plan) : plan));
   const addPlan = () => {
@@ -58,19 +61,27 @@ export default function FinancePlans({ property, products }: { property: FocusPr
           ...defaultInvestmentInput, propertyType: property.type, propertyPrice: price,
           landPrice: price, buildingPrice: 0, equity, downPayment: Math.max(0, price - borrowed),
           brokerage: 0, registration: 0, loanFee: 0, acquisitionTax: 0, insuranceInitial: 0, otherInitial: cost!,
-          units: property.units ?? 0, occupiedUnits: property.occupiedUnits ?? 0, monthlyFullRent: rent / 12,
+          units: roll?.units ?? property.units ?? 0, occupiedUnits: roll?.occupied ?? property.occupiedUnits ?? 0, monthlyFullRent: rent / 12,
           vacancyRate: 0, annualRentDecline: 0, managementRate: 0, utilitiesAnnual: 0, cleaningAnnual: 0,
           repairAnnual: 0, reserveAnnual: 0, advertisingAnnual: 0, turnoverAnnual: 0, propertyTaxAnnual: 0,
-          cityPlanningTaxAnnual: 0, insuranceAnnual: 0, otherAnnual: expense, majorRepairs: [],
+          cityPlanningTaxAnnual: 0, insuranceAnnual: 0, otherAnnual: expense,
+          majorRepairs: futureCosts.filter((cost) => !cost.recurring),
+          operatingCostIncreases: futureCosts.filter((cost) => cost.recurring),
+          propertyDetails: {
+            name: property.name, address: property.address, area: property.area, landArea: property.landArea,
+            builtDate: property.builtDate ?? property.builtYear?.toString(), structure: property.structure,
+            fullAnnualRent: operations.fullAnnual, managementFee: property.managementFee, repairReserve: property.repairReserve,
+          },
           loans: plan.loans, years: 50, investorAge: 0, salaryIncome: 0, otherIncome: 0,
           incomeDeductions: 0, salePriceChange: 0, saleCostRate: 0, discountRate: 0,
         }
       : null;
     const result = input && simulateInvestment(input);
-    const taxInput = input && buildingPrice != null && buildingPrice <= price! &&
+    const taxInput = input && recordedBuildingPrice != null && recordedBuildingPrice <= price! &&
+      (property.acquisitionLandPrice == null || property.acquisitionLandPrice + recordedBuildingPrice === price) &&
       taxableIncome != null && usefulLife != null && usefulLife >= 2 &&
       saleCostRate != null && discountRate != null && salePriceChange != null
-      ? { ...input, buildingPrice, landPrice: price! - buildingPrice, usefulLife,
+      ? { ...input, buildingPrice: recordedBuildingPrice, landPrice: price! - recordedBuildingPrice, usefulLife,
           otherIncome: taxableIncome, saleCostRate, discountRate, salePriceChange, years: saleYear }
       : null;
     const exit = taxInput && simulateInvestment(taxInput);
@@ -139,7 +150,7 @@ export default function FinancePlans({ property, products }: { property: FocusPr
       {numeric("年間修繕費増額", repairIncrease, (v) => setRepairIncrease(v ?? 0))}
       {numeric("売却価格下落率（%）", saleShock, (v) => setSaleShock(v ?? 0), 100)}
       {numeric("売却年", saleYear, (v) => setSaleYear(Math.max(1, Math.floor(v ?? 1))), 50)}
-      {numeric("建物取得価格", buildingPrice, setBuildingPrice)}
+      {numeric("建物取得価格", recordedBuildingPrice, setBuildingPrice)}
       {numeric("投資前の課税所得", taxableIncome, setTaxableIncome)}
       {numeric("償却期間（年）", usefulLife, setUsefulLife, 50)}
       {numeric("売却費用率（%）", saleCostRate, setSaleCostRate, 100)}
@@ -174,6 +185,9 @@ export default function FinancePlans({ property, products }: { property: FocusPr
         return <td key={row.plan.id}>{value == null ? "未確認・算定不能" : money(value)}</td>;
       })}</tr>)}
       <tr><th>IRR</th>{rows.map(({plan, exit}) => <td key={plan.id}>{exit?.irr == null ? "算定不能" : `${exit.irr.toFixed(2)}%`}</td>)}</tr>
+      <tr><th>損益分岐入居率（満室賃料基準）</th>{rows.map(({plan, result}) => <td key={plan.id}>
+        {result && !!operations.fullAnnual ? `${((result.years[0].operatingExpense + result.years[0].majorRepair + result.annualDebtService) / operations.fullAnnual * 100).toFixed(1)}%` : "算定不能"}
+      </td>)}</tr>
       <tr><th>赤字転落条件</th>{rows.map(({plan, threshold}) => <td key={plan.id}>{threshold}</td>)}</tr>
     </tbody></table></div>}
     {rows.map(({ plan, schedules, result, input, taxInput }) => <details key={plan.id}><summary>{plan.name}の条件・年次返済</summary>
