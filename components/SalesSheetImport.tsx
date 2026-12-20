@@ -1,0 +1,110 @@
+"use client";
+
+import { useState } from "react";
+import { propertyLabels } from "@/lib/property-document";
+import { readSalesSheet } from "@/lib/sales-sheet-reader";
+import { salesSheetCandidates, sheetIdentity, sheetKeys, sheetNumber, type SheetFields, type SheetKey } from "@/lib/sales-sheet";
+
+type Draft = {
+  name: string; fields: SheetFields; candidates: ReturnType<typeof salesSheetCandidates>;
+  approved: boolean; error?: string;
+};
+const labels = { ...propertyLabels, landShare: "土地割合（%）", buildingShare: "建物割合（%）" };
+const numeric: SheetKey[] = ["walkMinutes", "salePrice", "currentRent", "askingRent", "managementFee", "repairReserve", "exclusiveArea", "landShare", "buildingShare", "propertyTax"];
+
+export default function SalesSheetImport({ capacity, existing, onApply }: {
+  capacity: number; existing: SheetFields[]; onApply: (fields: SheetFields[]) => void;
+}) {
+  const [drafts, setDrafts] = useState<Draft[]>([]);
+  const [message, setMessage] = useState("");
+  const [busy, setBusy] = useState(false);
+  const selected = drafts.filter((draft) => draft.approved);
+  const update = (index: number, patch: Partial<Draft>) => setDrafts((old) => old.map((draft, i) => i === index ? { ...draft, ...patch } : draft));
+  const ingest = async (list: File[]) => {
+    if (!list.length || busy) return;
+    if (list.length + drafts.length > 3 || list.length > capacity) {
+      setMessage("取り込みは1物件1ファイル、空いている物件枠までです。");
+      return;
+    }
+    setBusy(true);
+    const results: Draft[] = [];
+    for (const file of list) {
+      try {
+        setMessage(file.name + " を端末内で読み取っています。");
+        const candidates = salesSheetCandidates(await readSalesSheet(file, setMessage));
+        const fields: SheetFields = {};
+        const ambiguous = (["propertyName", "address"] as const).some((key) =>
+          new Set((candidates[key] ?? []).map(({ value }) => value)).size > 1);
+        for (const key of sheetKeys) {
+          const values = candidates[key] ?? [];
+          if (!ambiguous && new Set(values.map((candidate) => candidate.value)).size === 1) fields[key] = values[0].value;
+        }
+        results.push({ name: file.name, fields, candidates, approved: false,
+          error: ambiguous ? "複数の物件名・所在地候補があります。単一物件のファイルに分けるか、原本から該当物件の値のみ入力してください。" : undefined });
+      } catch {
+        results.push({ name: file.name, fields: {}, candidates: {}, approved: false,
+          error: "読み取れませんでした。形式・容量（20 MB）・PDFページ数（12ページ）を確認するか、原本を見て入力してください。" });
+      }
+    }
+    setDrafts((old) => [...old, ...results]);
+    setMessage("原本と照合し、入力した項目を承認してください。");
+    setBusy(false);
+  };
+  const apply = () => {
+    const known = new Set(existing.map(sheetIdentity).filter((key) => key !== "|"));
+    if (!selected.length || selected.length > capacity) return;
+    for (const { fields } of selected) {
+      if (!fields.propertyName?.trim() || !fields.address?.trim()) {
+        setMessage("重複確認のため、物件名と所在地を入力してください。区分は部屋番号まで含めてください。");
+        return;
+      }
+      if (numeric.some((key) => fields[key]?.trim() && sheetNumber(key, fields[key]) == null)) {
+        setMessage("数値の単位と内容を確認してください。未確認の項目は空欄にしてください。");
+        return;
+      }
+      const building = sheetNumber("buildingShare", fields.buildingShare);
+      const land = sheetNumber("landShare", fields.landShare);
+      if ((building ?? 0) > 100 || (land ?? 0) > 100 || (building != null && land != null && Math.abs(building + land - 100) > .0001)) {
+        setMessage("土地・建物割合を確認してください。両方を入力する場合、合計は100%です。");
+        return;
+      }
+      const key = sheetIdentity(fields);
+      if (known.has(key)) {
+        setMessage("物件名・所在地が一致する物件があります。部屋番号を確認するか、重複する資料を除外してください。");
+        return;
+      }
+      known.add(key);
+    }
+    onApply(selected.map(({ fields }) => fields));
+    setDrafts((old) => old.filter((draft) => !draft.approved));
+    setMessage(selected.length + "件を購入物件に反映しました。");
+  };
+  return <details><summary>販売図面から購入物件を追加</summary>
+    <p>PDF・JPEG・PNG・XLSXを最大3件。物件ごとにファイルを分けてください。資料はこの端末の画面内で処理します。</p>
+    <div onDragOver={(event) => event.preventDefault()} onDrop={(event) => {
+      event.preventDefault(); void ingest(Array.from(event.dataTransfer.files));
+    }}>
+      <label>販売図面ファイル<input type="file" accept=".pdf,.jpeg,.jpg,.png,.xlsx" multiple disabled={busy || !capacity}
+        onChange={(event) => { const files = Array.from(event.currentTarget.files ?? []); event.currentTarget.value = ""; void ingest(files); }} /></label>
+    </div>
+    <p role="status" aria-live="polite">{message}</p>
+    {drafts.map((draft, index) => <details key={index} open={!draft.approved}><summary>{draft.name} ／ {draft.approved ? "承認済み" : "要確認"}</summary>
+      {draft.error && <p>{draft.error}</p>}
+      <div className="focusForm">{sheetKeys.map((key) => {
+        const candidates = draft.candidates[key] ?? [];
+        return <label key={key}>{labels[key]}
+          <input value={draft.fields[key] ?? ""} onChange={(event) => update(index, {
+            fields: { ...draft.fields, [key]: event.currentTarget.value }, approved: false,
+          })} />
+          <small>{candidates.length ? candidates.map((candidate) =>
+            candidate.location + " " + (candidate.ocr ? "OCR（ページ信頼度 " + candidate.confidence + "%） " : "資料記載候補 ") + candidate.value).join(" ／ ") : "資料から未抽出"}
+            {draft.fields[key] && !candidates.some((candidate) => candidate.value === draft.fields[key]) ? " ／ 手動入力" : ""}</small>
+        </label>;
+      })}</div>
+      <label><input type="checkbox" checked={draft.approved} disabled={busy}
+        onChange={(event) => update(index, { approved: event.currentTarget.checked })} />原本と照合し、入力した項目を承認する</label>
+      <button type="button" disabled={busy} onClick={() => setDrafts((old) => old.filter((_, i) => i !== index))}>この資料を除外</button>
+    </details>)}
+    <button type="button" disabled={busy || !selected.length || capacity < selected.length} onClick={apply}>承認済み物件を反映</button>
+  </details>;
+}

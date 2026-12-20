@@ -3,12 +3,18 @@ import {unzipSync,strFromU8} from "fflate";
 const decode=(data:ArrayBuffer)=>new TextDecoder("utf-8").decode(data);
 const xmlText=(xml:string)=>new DOMParser().parseFromString(xml,"application/xml");
 
-export async function readSpreadsheet(buffer:ArrayBuffer){
- const files=unzipSync(new Uint8Array(buffer));
+export function readSpreadsheetSheets(buffer:ArrayBuffer){
+ let expanded=0;
+ const files=unzipSync(new Uint8Array(buffer),{filter:({name,originalSize})=>{
+  if(name!=="xl/sharedStrings.xml"&&!/^xl\/worksheets\/sheet\d+\.xml$/.test(name))return false;
+  expanded+=originalSize;
+  if(expanded>32*1024*1024)throw new Error("展開後のワークシートが32 MBを超えています。");
+  return true;
+ }});
  const shared=files["xl/sharedStrings.xml"]?Array.from(xmlText(strFromU8(files["xl/sharedStrings.xml"])).getElementsByTagName("si")).map(n=>n.textContent||""):[];
  const sheets=Object.keys(files).filter(k=>/^xl\/worksheets\/sheet\d+\.xml$/.test(k)).sort();
- const lines:string[]=[];
- for(const name of sheets){
+ return sheets.map((name)=>{
+  const lines:string[]=[];
   const doc=xmlText(strFromU8(files[name]));
   for(const row of Array.from(doc.getElementsByTagName("row"))){
    const cells:string[]=[];
@@ -20,27 +26,50 @@ export async function readSpreadsheet(buffer:ArrayBuffer){
    }
    if(cells.some(Boolean))lines.push(cells.join(" | "));
   }
- }
- return lines.join("\n");
+  return { text:lines.join("\n"), location:"シート " + name.match(/sheet(\d+)/)?.[1] };
+ });
 }
 
-export async function readPdf(buffer:ArrayBuffer, tableRows=false){
+export async function readSpreadsheet(buffer:ArrayBuffer){
+ return readSpreadsheetSheets(buffer).map((sheet)=>sheet.text).join("\n");
+}
+
+export async function readPdfPages(buffer:ArrayBuffer, tableRows=false,
+ scan?: (page:import("pdfjs-dist").PDFPageProxy, index:number)=>Promise<{text:string; confidence:number}>,
+ maxPages=Infinity){
  const pdfjs=await import("pdfjs-dist/legacy/build/pdf.mjs");
  pdfjs.GlobalWorkerOptions.workerSrc=new URL("pdfjs-dist/legacy/build/pdf.worker.min.mjs",import.meta.url).toString();
- const doc=await pdfjs.getDocument({data:new Uint8Array(buffer),useWorkerFetch:false}).promise;
- const pages:string[]=[];
+ const task=pdfjs.getDocument({data:new Uint8Array(buffer),useWorkerFetch:false});
+ try {
+ const doc=await task.promise;
+ if(doc.numPages>maxPages)throw new Error("PDFは1ファイル " + maxPages + " ページまでです。");
+ const pages:{text:string;location:string;ocr?:boolean;confidence?:number}[]=[];
  for(let i=1;i<=doc.numPages;i++){
   const page=await doc.getPage(i),content=await page.getTextContent();
-  if(!tableRows){pages.push(content.items.map(item=>("str" in item?item.str:"")).join(" "));continue;}
-  const lines=new Map<number,{x:number;text:string}[]>();
+  const location=i+" ページ";
+  const flat=content.items.map(item=>("str" in item?item.str:"")).join(" ");
+  if(scan && !/\p{L}/u.test(flat)){pages.push({...await scan(page,i), location, ocr:true});continue;}
+  if(!tableRows){pages.push({text:flat,location});continue;}
+  const lines=new Map<number,{x:number;right:number;text:string}[]>();
   for(const item of content.items){
    if(!("str" in item)||!item.str.trim())continue;
    const y=Math.round(item.transform[5]),line=lines.get(y)??[];
-   line.push({x:item.transform[4],text:item.str.trim()});lines.set(y,line);
+   line.push({x:item.transform[4],right:item.transform[4]+item.width,text:scan?item.str:item.str.trim()});lines.set(y,line);
   }
-  pages.push([...lines].sort(([a],[b])=>b-a).map(([,line])=>line.sort((a,b)=>a.x-b.x).map(cell=>cell.text).join(" | ")).join("\n"));
+  pages.push({text:[...lines].sort(([a],[b])=>b-a).map(([,line])=>{
+   const cells=line.sort((a,b)=>a.x-b.x);
+   return scan ? cells.map((cell,index)=> (index>0 && cell.x-cells[index-1].right>8 ? " | " : "") + cell.text).join("")
+    : cells.map(cell=>cell.text).join(" | ");
+  }).join("\n"),location});
  }
- return pages.join("\n");
+ return pages;
+ } finally {
+  await task.destroy();
+ }
+}
+
+export async function readPdf(buffer:ArrayBuffer, tableRows=false){
+ return (await readPdfPages(buffer, tableRows)).map((page)=>page.text).join("\n");
 }
 
 export async function readLocalFile(file:File, tableRows=false){

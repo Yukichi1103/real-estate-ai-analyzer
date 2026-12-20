@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { createPortal } from "react-dom";
 import { compareRepayment, monthLabel, type RepaymentPurchase, type Strategy, type ExtraPayment } from "@/lib/repayment-strategy";
 import { annualTaxImpact, conservativeTaxReserve, type TaxCustomer, type TaxPurchase } from "@/lib/customer-tax";
 import CustomerProposal from "./CustomerProposal";
@@ -12,7 +13,8 @@ const strategies: Strategy[] = ["通常", "任意", "高金利優先", "少額�
 const yen = (n: number) => Math.round(n).toLocaleString("ja-JP") + "円";
 const date = (n: number | null) => n != null && Number.isFinite(n) ? monthLabel(n) : "借入なし";
 
-export default function RepaymentStrategies({ purchases, taxCustomer, age, onEdit, report }: {
+export default function RepaymentStrategies({ purchases, taxCustomer, age, onEdit, report, summary }: {
+  summary?: HTMLDivElement | null;
   purchases: TaxPurchase[]; taxCustomer: TaxCustomer | null; age: number | null; onEdit: (index: number, patch: Partial<RepaymentPurchase>) => void;
   report?: { assumptions: Value[][]; loans: Value[][]; rentMatches: RentReportSummary[];
     rentCases: { label: string; assumptions: (RentAssumption | null)[] }[] };
@@ -50,6 +52,7 @@ export default function RepaymentStrategies({ purchases, taxCustomer, age, onEdi
     });
   };
   const annual = taxesReady ? annualRows(current, purchases, years) : [];
+  const summaryYear = annual.find((row) => row.year === taxYear);
   const scenarios = taxesReady ? Array.from({ length: purchases.length + 1 }, (_, count) => {
     const subset = purchases.slice(0, count);
     if (!count) {
@@ -134,6 +137,13 @@ export default function RepaymentStrategies({ purchases, taxCustomer, age, onEdi
       ["税制", "https://www.nta.go.jp/users/gensen/2026kiso/index.htm"]]);
   }
   return <section aria-label="繰り上げ返済の戦略比較">
+    {summary && createPortal(<div className="focusForm">
+      <p>{taxYear}年の平均月間税引後CF <strong>{summaryYear ? yen(summaryYear.afterCF / 12) : "算定不能"}</strong></p>
+      <p>{taxYear}年の税引後CF <strong>{summaryYear ? yen(summaryYear.afterCF) : "算定不能"}</strong></p>
+      <p>税負担増減額 <strong>{summaryYear ? yen(summaryYear.delta) : "算定不能"}</strong></p>
+      <p>完済予定年齢 <strong>{current.lastPayoff === -Infinity ? "借入なし" : age == null ? "年齢を入力" : (age + (current.lastPayoff - current.months[0].key) / 12).toFixed(1) + "歳"}</strong></p>
+      {!taxesReady && <p>税引後CFには、年収・社会保険料・扶養等の確認と、全物件の建物取得価額・税務上の耐用年数・年間必要経費・土地取得借入利息割合が必要です。</p>}
+    </div>, summary)}
     <h4>繰り上げ返済の戦略比較</h4>
     {report && <details><summary>顧客別総合投資提案書を出力</summary>
       <label><input type="checkbox" checked={reportReady} onChange={(event) => setReportReady(event.target.checked)} />顧客条件と選択した融資条件の記載を確認した</label>

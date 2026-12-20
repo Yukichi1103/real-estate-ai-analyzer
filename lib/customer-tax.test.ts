@@ -38,3 +38,21 @@ it("reduces automatic repayment from a positive annual tax reserve and recompute
   expect(adjusted.interest).toBeGreaterThan(base.interest);
   expect(adjusted.months.every((row) => row.balance >= 0)).toBe(true);
 });
+
+it("caps chain principal and fees against after-reserve operating surplus across staggered acquisitions", () => {
+  const properties = [
+    { ...property, loan: 120000, years: 1, rate: 0 },
+    { ...property, startMonth: "2026-10", extraFee: 500 },
+    { ...property, startMonth: "2027-02", rentAssumption: { grossAnnual: 1200000, change: -1, vacancy: 100 } },
+  ];
+  const reserve = conservativeTaxReserve(household, properties);
+  const result = compareRepayment(properties, "完済物件連鎖", 100, 20000, 0, reserve);
+  expect(result.injection).toBe(0);
+  expect(result.months.some((row) => row.automaticPrincipal > 0)).toBe(true);
+  for (const row of result.months) {
+    expect(row.manualPrincipal).toBe(0);
+    expect(row.automaticPrincipal + row.fees).toBeLessThanOrEqual(
+      Math.max(0, row.netOperations - row.payment - row.taxReserve - 20000) + 1e-6);
+    expect(row.balances.every((value) => value >= 0)).toBe(true);
+  }
+});

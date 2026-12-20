@@ -8,12 +8,14 @@ import type { RepaymentPurchase } from "@/lib/repayment-strategy";
 import type { PropertyTaxInput, TaxCustomer, TaxPurchase } from "@/lib/customer-tax";
 import RentMarket, { type RentReportSummary } from "./RentMarket";
 import { exampleChanges, monthlyRent, scenarioNames, type RentScenario } from "@/lib/rent-market";
+import SalesSheetImport from "./SalesSheetImport";
+import { sheetNumber, type SheetFields } from "@/lib/sales-sheet";
 
 const blank: Purchase = { name: "", price: null, costs: null, annualRent: null, annualExpenses: null,
   loan: null, rate: null, years: null, startMonth: "" };
 type Slot = RepaymentPurchase & { propertyId?: string; productId?: string; taxDraft?: Partial<Record<keyof PropertyTaxInput, number | null>>;
   grossRent?: number | null; scenario?: RentScenario; changes?: Partial<Record<RentScenario, number>>;
-  vacancy?: Partial<Record<RentScenario, number>> };
+  vacancy?: Partial<Record<RentScenario, number>>; document?: SheetFields };
 const family = ["16〜18歳・23〜69歳", "19〜22歳", "70歳以上・同居老親等以外", "70歳以上・同居老親等"];
 const yen = (n: number | null) => n == null ? "未確認" : Math.round(n).toLocaleString("ja-JP") + "円";
 const numberField = (label: string, value: number | null, change: (n: number | null) => void) =>
@@ -28,6 +30,9 @@ export default function CustomerInvestment({ properties, products }: { propertie
   const [customer, setCustomer] = useState<Record<string, number | null>>({});
   const [spouse, setSpouse] = useState<"なし" | "あり" | "70歳以上">("なし");
   const [confirmed, setConfirmed] = useState(false);
+  const [summary, setSummary] = useState<HTMLDivElement | null>(null);
+  const occupied = (slot: Slot) => Object.entries(blank).some(([key, value]) => slot[key as keyof Purchase] !== value)
+    || !!(slot.document || slot.propertyId || slot.productId || slot.taxDraft || slot.extras?.length);
   const update = (index: number, patch: Partial<Slot>) => {
     if ("propertyId" in patch || "startMonth" in patch || "name" in patch) setRentReport([]);
     setSlots((old) => old.map((p, i) => i === index ? { ...p, ...patch } : p));
@@ -70,21 +75,47 @@ export default function CustomerInvestment({ properties, products }: { propertie
   const rentTargets = slots.map((slot, index) => {
     const property = properties.find((item) => item.id === slot.propertyId);
     const purchaseYear = Number(slot.startMonth.slice(0, 4));
-    const built = property?.builtYear ?? Number(property?.builtDate?.slice(0, 4));
+    const built = property?.builtYear ?? Number((property?.builtDate ?? slot.document?.builtDate)?.normalize("NFKC").slice(0, 4));
     return { label: slot.name || `購入物件 ${index + 1}`, target: {
-      area: property?.city || "", station: property?.station || "", walk: property?.walkMinutes ?? -1,
-      layout: property?.floorPlan || "", sqm: property?.area ?? 0, age: purchaseYear && built && purchaseYear >= built ? purchaseYear - built : -1,
-      structure: property?.structure || "",
+      area: property?.city || slot.document?.address || "", station: property?.station || slot.document?.nearestStation || "",
+      walk: property?.walkMinutes ?? sheetNumber("walkMinutes", slot.document?.walkMinutes) ?? -1,
+      layout: property?.floorPlan || slot.document?.layout || "", sqm: property?.area ?? sheetNumber("exclusiveArea", slot.document?.exclusiveArea) ?? 0,
+      age: purchaseYear && built && purchaseYear >= built ? purchaseYear - built : -1,
+      structure: property?.structure || slot.document?.structure || "",
     } };
   });
   return <section id="customer-investment" className="customerMatch" aria-label="顧客別総合投資シミュレーター">
     <h3>顧客別総合投資シミュレーター</h3>
     <p>公開版では架空データを入力してください。入力値は画面内で処理し、顧客条件を保存しません。</p>
-    <div>{["年収", "年齢", "扶養人数", "既存借入残高", "既存借入の月間返済額", "自己資金"].map((label) =>
+    <h4>投資サマリー</h4>
+    <div className="focusForm">
+      <p>購入総額 <strong>{yen(slots.every((slot) => slot.price != null) ? slots.reduce((sum, slot) => sum + slot.price!, 0) : null)}</strong></p>
+      <p>必要自己資金 <strong>{yen(total?.equity ?? null)}</strong></p>
+      <p>35年後の想定家賃（実効月額） {modeledSlots.map((slot, index) =>
+        <strong key={index}>物件 {index + 1} {yen(slot.rentAssumption ? monthlyRent(0, 420, slot.rentAssumption) : null)} </strong>)}</p>
+    </div>
+    <div ref={setSummary} />
+    {modeledSlots.some((slot) => !slot.rentAssumption) && <p>想定家賃を表示するには、物件ごとに年間満室賃料を確認し、適用する家賃シナリオを選んでください。</p>}
+    {!total && <p>各物件の価格、購入月、諸費用、現況賃料または賃料シナリオ、年間運営経費、借入額を確認してください。借入ありの場合は金利と1〜50年の期間も入力してください。発生しない費用や借入は0円を入力してください。</p>}
+    <SalesSheetImport capacity={3 - slots.filter(occupied).length} existing={slots.filter(occupied).map((slot) => ({
+      propertyName: slot.name, address: slot.document?.address ?? properties.find((p) => p.id === slot.propertyId)?.address,
+    }))} onApply={(records) => {
+      setRentReport([]);
+      setSlots((old) => [...old.filter(occupied), ...records.map((document) => {
+        const price = sheetNumber("salePrice", document.salePrice);
+        const current = sheetNumber("currentRent", document.currentRent);
+        const asking = sheetNumber("askingRent", document.askingRent);
+        const share = sheetNumber("buildingShare", document.buildingShare);
+        return { ...blank, document, name: document.propertyName!.trim(), price,
+          annualRent: current == null ? null : current * 12, grossRent: asking == null ? null : asking * 12,
+          taxDraft: price != null && share != null ? { building: price * share / 100 } : undefined };
+      })]);
+    }} />
+    <div className="focusForm">{["年収", "年齢", "扶養人数", "自己資金"].map((label) =>
       <div key={label}>{customerField(label)}</div>)}</div>
     <details><summary>税務用の詳細条件</summary>
       <p>居住者の給与と国内賃貸所得を対象にした概算です。扶養は適用要件を満たす人数を年齢区分別に入力してください。その他所得・その他控除の空欄は0円として試算します。</p>
-      <div className="focusForm">{["年間社会保険料", "所得税のその他所得控除", "住民税のその他所得控除", "16歳未満の扶養人数", ...family, "その他所得", "給与変更年", "変更後の給与年収"].map((label) =>
+      <div className="focusForm">{["年間社会保険料", "既存借入残高", "既存借入の月間返済額", "所得税のその他所得控除", "住民税のその他所得控除", "16歳未満の扶養人数", ...family, "その他所得", "給与変更年", "変更後の給与年収"].map((label) =>
         <div key={label}>{customerField(label)}</div>)}
         <label>配偶者<select value={spouse} onChange={(e) => setSpouse(e.target.value as typeof spouse)}><option>なし</option><option>あり</option><option>70歳以上</option></select></label>
         {spouse !== "なし" && customerField("配偶者の合計所得")}
@@ -100,10 +131,25 @@ export default function CustomerInvestment({ properties, products }: { propertie
         <label>台帳から選択<select value={slot.propertyId ?? ""} onChange={(event) => {
           const selected = properties.find((p) => p.id === event.target.value);
           const ops = selected && propertyOperations(selected);
-          update(index, { ...blank, taxDraft: undefined, grossRent: ops?.fullAnnual ?? null, scenario: undefined, changes: undefined, vacancy: undefined, propertyId: selected?.id, productId: undefined, name: selected?.name ?? "",
+          update(index, { ...blank, document: undefined, taxDraft: undefined, grossRent: ops?.fullAnnual ?? null, scenario: undefined, changes: undefined, vacancy: undefined, propertyId: selected?.id, productId: undefined, name: selected?.name ?? "",
             price: selected?.askingPrice ?? null, annualRent: ops?.currentAnnual ?? null, annualExpenses: ops?.annualExpense ?? null });
         }}><option value="">手入力</option>{properties.map((p) => <option key={p.id} value={p.id}>{p.name || "名称未確認"}（{p.type}）</option>)}</select></label>
         <label>物件名<input value={slot.name} onChange={(event) => update(index, { name: event.target.value })} /></label>
+        {slot.document && <details><summary>確認済み販売図面の項目</summary>
+          <p>{slot.document.address} ／ {slot.document.nearestStation || "駅未確認"} ／ {slot.document.walkMinutes || "徒歩未確認"} ／
+            {slot.document.builtDate || "築年月未確認"} ／ {slot.document.structure || "構造未確認"} ／ {slot.document.layout || "間取り未確認"} ／
+            {slot.document.exclusiveArea || "専有面積未確認"}</p>
+          <p>管理費（月）{yen(sheetNumber("managementFee", slot.document.managementFee))} ／ 修繕積立金（月）{yen(sheetNumber("repairReserve", slot.document.repairReserve))} ／
+            固定資産税（年）{yen(sheetNumber("propertyTax", slot.document.propertyTax))} ／ 土地割合 {slot.document.landShare || "未確認"} ／ 建物割合 {slot.document.buildingShare || "未確認"}</p>
+          <p>年間運営経費には資料記載の費用とその他の運営経費を確認して合計してください。</p>
+          {(() => {
+            const management = sheetNumber("managementFee", slot.document.managementFee);
+            const reserve = sheetNumber("repairReserve", slot.document.repairReserve);
+            const tax = sheetNumber("propertyTax", slot.document.propertyTax);
+            return management != null && reserve != null && tax != null && <button type="button"
+              onClick={() => update(index, { annualExpenses: (management + reserve) * 12 + tax })}>管理費・積立金・固定資産税の合計を反映</button>;
+          })()}
+        </details>}
         <label>購入年月<input type="month" value={slot.startMonth} onChange={(event) => update(index, { startMonth: event.target.value })} /></label>
         {numberField("物件価格", slot.price, (price) => update(index, { price }))}
         {numberField("購入諸費用合計", slot.costs, (costs) => update(index, { costs }))}
@@ -173,7 +219,7 @@ export default function CustomerInvestment({ properties, products }: { propertie
           </tr>)}</tbody></table></div>
       </details>
     </> : <p>全物件の条件を入力すると合計を表示します。</p>}
-    {total && <RepaymentStrategies purchases={taxPurchases} taxCustomer={taxCustomer} age={customer["年齢"] ?? null} onEdit={update}
+    {total && <RepaymentStrategies summary={summary} purchases={taxPurchases} taxCustomer={taxCustomer} age={customer["年齢"] ?? null} onEdit={update}
       report={{
         rentMatches: rentReport,
         assumptions: [["給与年収（円）", customer["年収"] ?? null], ["扶養人数", customer["扶養人数"] ?? null],

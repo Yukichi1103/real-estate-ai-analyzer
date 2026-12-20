@@ -1,0 +1,65 @@
+import { expect, test } from "@playwright/test";
+import { readFile } from "node:fs/promises";
+import { strFromU8, unzipSync } from "fflate";
+import { PDFDocument } from "pdf-lib";
+import { displayReportValue } from "../lib/proposal-pdf";
+
+for (const count of [2, 3]) {
+  test(count + "戸の異なる購入月・融資条件を総合投資提案書に反映する", async ({ page }, info) => {
+    test.setTimeout(90000);
+    await page.goto("./#focus-finance");
+    await page.locator("#focus-finance").getByText("顧客別総合投資シミュレーター", { exact: true }).first().click();
+    const customer = page.locator("#customer-investment");
+    await customer.getByLabel("年収", { exact: true }).fill("6000000");
+    await customer.getByLabel("年齢", { exact: true }).fill("45");
+    await customer.getByLabel("扶養人数", { exact: true }).fill("0");
+    await customer.getByText("税務用の詳細条件", { exact: true }).click();
+    await customer.getByLabel("年間社会保険料").fill("800000");
+    await customer.getByLabel("扶養・配偶者の適用要件と入力した税務条件を確認した").check();
+    for (let i = 0; i < count; i++) {
+      if (i) await customer.getByRole("button", { name: "購入物件を追加" }).click();
+      const property = customer.getByRole("group", { name: "購入物件 " + (i + 1), exact: true });
+      for (const [label, value] of Object.entries({
+        "物件名": "架空物件" + (i + 1), "購入年月": "2027-0" + (i + 1), "物件価格": 10000000 + i * 1000000,
+        "購入諸費用合計": 300000, "現況年間賃料": 1200000, "年間運営経費": 120000,
+        "借入額": i ? 3000000 : 120000, "適用金利（%）": i * 2, "返済期間（年）": i ? 10 + i : 1,
+      })) await property.getByLabel(label, { exact: true }).fill(String(value));
+      await property.getByText("物件別の税務前提", { exact: true }).click();
+      await property.getByLabel("建物取得価額（税務）").fill("2400000");
+      await property.getByLabel("確認済み耐用年数").fill("2");
+      await property.getByLabel("年間必要経費（利息・償却を除く）").fill("120000");
+      await property.getByLabel("土地取得借入利息の割合（%）").fill("25");
+      await property.getByText("35年後の家賃シナリオ", { exact: true }).click();
+      await property.getByLabel("シナリオ基準の年間満室賃料").fill("1200000");
+      await property.getByRole("group", { name: "弱気", exact: true }).getByLabel("空室率（%）").fill(i === 2 ? "100" : "10");
+      await property.getByLabel("収支へ適用する賃料").selectOption("弱気");
+    }
+    const strategy = customer.getByRole("region", { name: "繰り上げ返済の戦略比較" });
+    await strategy.getByLabel(/自動充当割合/).fill("100");
+    await strategy.getByLabel("概算税負担を確保して返済する").check();
+    await customer.getByText("顧客別総合投資提案書を出力", { exact: true }).click();
+    await customer.getByLabel("顧客条件と選択した融資条件の記載を確認した").check();
+    const proposal = customer.getByRole("region", { name: "顧客別総合投資提案書" });
+    await proposal.getByRole("button", { name: "提案書プレビュー" }).click();
+    const comparison = proposal.getByRole("heading", { name: "購入戸数別比較", exact: true }).locator("..");
+    const last = comparison.getByRole("row").last().getByRole("cell");
+    const xlsxEvent = page.waitForEvent("download");
+    await proposal.getByRole("button", { name: "提案書XLSXダウンロード" }).click();
+    const xlsx = unzipSync(await readFile(await (await xlsxEvent).path()));
+    const sheets = Object.keys(xlsx).filter((key) => /^xl\/worksheets\/sheet\d+.xml$/.test(key));
+    expect(sheets).toHaveLength(14);
+    const xml = strFromU8(xlsx["xl/worksheets/sheet5.xml"]);
+    for (const [index, col] of [..."ABCDEFGHIJKL"].entries()) {
+      const value = Number(xml.match(new RegExp('<c r="' + col + (count + 2) + '"><v>([^<]+)</v>'))?.[1]);
+      expect(displayReportValue(value), col).toBe(await last.nth(index).textContent());
+    }
+    const depreciation = strFromU8(xlsx["xl/worksheets/sheet9.xml"]);
+    expect(depreciation).toContain('<c r="B5"><v>0</v></c>');
+    const pdfEvent = page.waitForEvent("download");
+    await proposal.getByRole("button", { name: "提案書PDFダウンロード" }).click();
+    const pdfPath = info.outputPath("customer-" + count + ".pdf");
+    await (await pdfEvent).saveAs(pdfPath);
+    const pdf = await PDFDocument.load(await readFile(pdfPath));
+    expect(pdf.getPageCount()).toBeGreaterThanOrEqual(14);
+  });
+}
