@@ -1,5 +1,17 @@
 import { expect, test } from "@playwright/test";
 import {readFile} from "node:fs/promises";
+test("確認済み資料を物件検索へ引き継ぐ", async ({ page }) => {
+  await page.goto("/#documents");
+  const documents = page.locator("#documents");
+  await documents.getByLabel("物件名", { exact: true }).fill("連携テスト物件");
+  await documents.getByLabel("販売価格（円）", { exact: true }).fill("3200万円");
+  await documents.getByRole("button", { name: "担当者確認済みとして帳票へ反映" }).click();
+  await documents.getByRole("button", { name: "区分マンションとして登録" }).click();
+  const desk = page.locator("#focus-finance");
+  await desk.getByRole("button", { name: "検索一覧へ登録" }).click();
+  await expect(desk.getByLabel("売出価格")).toHaveValue("32000000");
+  await expect(desk.getByLabel("成約価格")).toHaveValue("");
+});
 test("Phase 1の主要機能がPC・モバイルで利用できる", async ({ page }) => {
   await page.goto("/");
   await expect(page.getByRole("heading", { name: /仕入れ判断を/ })).toBeVisible();

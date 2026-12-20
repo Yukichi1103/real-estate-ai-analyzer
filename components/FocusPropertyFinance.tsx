@@ -1,5 +1,5 @@
 "use client";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { prefectures } from "@/lib/prefectures";
 import {
   compareLoans,
@@ -85,6 +85,29 @@ export default function FocusPropertyFinance() {
       existingDebt: null,
       annualDebtPayment: null,
     });
+  const [incoming, setIncoming] = useState<FocusProperty | null>(null);
+  useEffect(() => {
+    const receive = (event: Event) => setIncoming((event as CustomEvent<FocusProperty>).detail);
+    window.addEventListener("rea-focus-import", receive);
+    return () => window.removeEventListener("rea-focus-import", receive);
+  }, []);
+  const duplicate = incoming?.address && incoming.name
+    ? items.find((item) => item.type === incoming.type &&
+        item.address.normalize("NFKC").trim() === incoming.address.normalize("NFKC").trim() &&
+        item.name.normalize("NFKC").trim() === incoming.name.normalize("NFKC").trim())
+    : undefined;
+  const registerIncoming = () => {
+    if (!incoming) return;
+    setItems((old) => [...old, incoming]);
+    setType(incoming.type);
+    setPrefecture("");
+    setKeyword("");
+    setStation("");
+    setMaxPrice(null);
+    setMinYield(null);
+    setSelected(incoming.id);
+    setIncoming(null);
+  };
   const visible = useMemo(
       () =>
         filterProperties(items, {
@@ -97,7 +120,7 @@ export default function FocusPropertyFinance() {
         }),
       [items, type, prefecture, keyword, station, maxPrice, minYield],
     ),
-    property = items.find((x) => x.id === selected) ?? visible[0];
+    property = items.find((x) => x.id === selected && x.type === type) ?? visible[0];
   const comparisons = useMemo(
     () =>
       property
@@ -185,6 +208,12 @@ export default function FocusPropertyFinance() {
         <span className="tag">重点開発</span>
       </div>
       <div className="focusPanel">
+        {incoming && <div className="focusEmpty" role="status">
+          <p>{incoming.name || incoming.address} · {incoming.type}</p>
+          {duplicate && <p>同名・同住所の登録候補があります。別の住戸か確認してください。</p>}
+          <button onClick={registerIncoming}>{duplicate ? "別物件として登録" : "検索一覧へ登録"}</button>
+          <button onClick={() => setIncoming(null)}>キャンセル</button>
+        </div>}
         <div className="focusTabs">
           <button
             className={type === "区分マンション" ? "active" : ""}

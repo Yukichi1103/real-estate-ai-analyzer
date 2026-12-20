@@ -2,6 +2,8 @@
 import {ChangeEvent,DragEvent,useEffect,useMemo,useRef,useState} from "react";
 import {emptyProperty,equalPrincipalPayment,extractProperty,monthlyPayment,PropertyRecord,propertyLabels,proposalMetrics} from "@/lib/property-document";
 import {readLocalFile} from "@/lib/browser-file-reader";
+import { propertyFromDocument } from "@/lib/focus-import";
+import type { FocusType } from "@/lib/property-finance";
 import {createProposalXlsx,fillTemplateXlsx,LoanExport} from "@/lib/xlsx-export";
 
 type Loaded={name:string;status:string};
@@ -43,6 +45,11 @@ export default function DocumentWorkspace(){
   <div className="documentGrid">
    <article className="panel noPrint"><h3>1. 物件資料を取り込む</h3><div className="dropZone" onDragOver={e=>e.preventDefault()} onDrop={drop} onClick={()=>input.current?.click()}><b>{busy?"解析中…":"ファイルをドロップ／選択"}</b><span>PDF・XLSX・CSV（複数可）／画像・旧XLSは現在手動確認</span></div><input ref={input} hidden multiple type="file" accept=".pdf,.xlsx,.xls,.csv,.jpg,.jpeg,.png" onChange={choose}/>{files.map((f,i)=><div className="fileState" key={`${f.name}-${i}`}><b>{f.name}</b><span>{f.status}</span></div>)}</article>
    <article className="panel noPrint"><h3>2. 抽出結果を確認・修正</h3><div className="fieldGrid">{(Object.keys(propertyLabels) as (keyof PropertyRecord)[]).map(k=><label key={k}>{propertyLabels[k]}<input value={draft[k]} placeholder="未確認" onChange={e=>{setDraft({...draft,[k]:e.target.value});setConfirmed(null)}}/></label>)}</div><button className="confirmButton" onClick={()=>setConfirmed({...draft})}>担当者確認済みとして帳票へ反映</button>{confirmed&&<p className="confirmed">✓ 確認済み。帳票へ反映しました。</p>}</article>
+   {confirmed && <div className="noPrint"><p>確認済みの内容を物件検索・融資比較へ登録</p>{(["区分マンション", "一棟アパート"] as const).map((type: FocusType) => <button key={type} onClick={() => {
+     if (!confirmed.propertyName.trim() && !confirmed.address.trim()) { setMessage("物件名または所在地を入力してください。"); return; }
+     window.dispatchEvent(new CustomEvent("rea-focus-import", { detail: propertyFromDocument(confirmed, type) }));
+     document.getElementById("focus-finance")?.scrollIntoView();
+   }}>{type}として登録</button>)}</div>}
   </div>
   <div className="financeEditor noPrint"><h3>3. 顧客・ローン条件</h3><label>顧客名<input value={customerName} placeholder="公開デモでは匿名名のみ" onChange={e=>setCustomerName(e.target.value)}/></label>{loans.map((l,i)=><div className="loanRow" key={l.id}><input aria-label={`ローン${i+1}名称`} value={l.name} onChange={e=>setLoans(loans.map(x=>x.id===l.id?{...x,name:e.target.value}:x))}/><input aria-label={`ローン${i+1}借入金額`} type="number" value={l.principal||""} placeholder="借入金額" onChange={e=>setLoans(loans.map(x=>x.id===l.id?{...x,principal:Number(e.target.value)}:x))}/><input aria-label={`ローン${i+1}金利`} type="number" step="0.01" value={l.annualRate} onChange={e=>setLoans(loans.map(x=>x.id===l.id?{...x,annualRate:Number(e.target.value)}:x))}/><input aria-label={`ローン${i+1}期間`} type="number" value={l.years} onChange={e=>setLoans(loans.map(x=>x.id===l.id?{...x,years:Number(e.target.value)}:x))}/><select aria-label={`ローン${i+1}返済方式`} value={l.method} onChange={e=>setLoans(loans.map(x=>x.id===l.id?{...x,method:e.target.value as Loan["method"]}:x))}><option value="annuity">元利均等</option><option value="equalPrincipal">元金均等</option></select>{loans.length>1&&<button onClick={()=>setLoans(loans.filter(x=>x.id!==l.id))}>削除</button>}</div>)}<button onClick={()=>setLoans([...loans,{id:`loan-${Date.now()}`,name:"諸費用ローン",principal:0,annualRate:2,years:10,method:"annuity"}])}>ローンを追加</button><b>初月返済額合計 {money(totalPayment)}</b></div>
   <div className="templateManager noPrint"><h3>4. Excelテンプレート</h3><label>端末内テンプレート<input type="file" accept=".xlsx" onChange={async e=>{const file=e.target.files?.[0];if(file){setTemplate({name:file.name,data:await file.arrayBuffer()});setMessage("テンプレートを端末内に読み込みました。公開リポジトリには保存されません。");}}}/></label><div className="mappingGrid">{Object.entries(mapping).map(([field,ref])=><label key={field}>出力先セル：{propertyLabels[field as keyof PropertyRecord]||field}<input value={ref} onChange={e=>setMapping({...mapping,[field]:e.target.value})}/></label>)}</div><small>現在は先頭シートの既存セルへの入力に対応します。書式、結合セル、画像、印刷設定など、指定セル以外のOOXML部品は保持します。</small></div>
