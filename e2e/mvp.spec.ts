@@ -96,3 +96,19 @@ test("投資条件変更で長期収支を再計算しPDFを生成する",async(
  expect(pdf.suggestedFilename()).toMatch(/\.pdf$/);
  expect(path&&(await readFile(path)).subarray(0,4).toString()).toBe("%PDF");
 });
+
+test("区分と一棟を分離し融資条件未登録を推測しない",async({page})=>{
+ await page.goto("/#focus-finance");
+ const desk=page.locator("#focus-finance");
+ await expect(desk.getByRole("heading",{name:"区分マンション・一棟アパート検索／融資比較"})).toBeVisible();
+ await desk.getByRole("button",{name:"匿名架空デモ"}).click();
+ await expect(desk.getByText("匿名デモレジデンス（架空）")).toBeVisible();
+ await expect(desk.getByText("融資条件は未登録です。",{exact:false})).toBeVisible();
+ await desk.getByRole("button",{name:"ローン商品を追加"}).click();
+ await desk.getByLabel("金融機関名 1").fill("確認用金融機関");
+ await desk.getByLabel("適用金利 1").fill("0");
+ await expect(desk.getByText("判定不能")).toBeVisible();
+ await desk.getByRole("button",{name:"一棟アパート"}).click();
+ await expect(desk.getByText("登録物件がありません。",{exact:false})).toBeVisible();
+ expect(await page.evaluate(()=>document.documentElement.scrollWidth-document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
+});

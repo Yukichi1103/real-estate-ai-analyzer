@@ -1,0 +1,324 @@
+#focus-finance {
+  padding: 30px 0 90px;
+  scroll-margin-top: 86px;
+}
+.focusPanel {
+  background: var(--card);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow);
+  padding: 22px;
+}
+.focusTabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+.focusTabs button,
+.loanDesk button,
+.comparisonActions button {
+  min-height: 35px;
+  padding: 0 12px;
+  border: 1px solid var(--border);
+  background: var(--card);
+  color: var(--text);
+  font-size: 9px;
+}
+.focusTabs button.active,
+.loanDeskHead button,
+.comparisonActions button {
+  background: var(--navy);
+  color: #fff;
+  border-color: var(--navy);
+}
+.focusFilters {
+  display: grid;
+  grid-template-columns: 1fr 1.5fr 1.2fr 1fr 1fr;
+  gap: 8px;
+  margin-top: 15px;
+}
+.focusFilters > * {
+  width: 100%;
+}
+.focusCount,
+.loanDeskHead p,
+.loanDesk p {
+  font-size: 9px;
+  color: var(--muted);
+}
+.focusGrid {
+  display: grid;
+  grid-template-columns: 330px minmax(0, 1fr);
+  gap: 14px;
+  margin-top: 14px;
+}
+.focusList {
+  display: grid;
+  gap: 6px;
+  align-content: start;
+}
+.focusList > button {
+  text-align: left;
+  border: 1px solid var(--border);
+  border-left: 3px solid transparent;
+  background: var(--card);
+  padding: 12px;
+  color: var(--text);
+}
+.focusList > button.selected {
+  border-left-color: var(--gold);
+  background: var(--canvas);
+}
+.focusList b,
+.focusList span,
+.focusList strong,
+.focusList small,
+.focusList em {
+  display: block;
+}
+.focusList span,
+.focusList small,
+.focusList em {
+  font-size: 8px;
+  color: var(--muted);
+  font-style: normal;
+  margin-top: 4px;
+}
+.focusList strong {
+  font: 17px Georgia;
+  margin-top: 7px;
+}
+.propertyEditor {
+  border: 1px solid var(--border);
+  padding: 15px;
+}
+.propertyEditor h3,
+.loanDesk h3 {
+  font-size: 12px;
+  color: var(--navy);
+}
+html[data-theme="dark"] .propertyEditor h3,
+html[data-theme="dark"] .loanDesk h3 {
+  color: var(--gold);
+}
+.focusForm {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 7px;
+}
+.focusForm label,
+.customerMatch label {
+  font-size: 8px;
+  color: var(--muted);
+}
+.focusForm input,
+.focusForm select,
+.customerMatch input,
+.customerMatch select {
+  display: block;
+  width: 100%;
+  margin-top: 3px;
+  min-height: 33px;
+}
+.focusMetrics {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  border: 1px solid var(--border);
+  margin-top: 13px;
+}
+.focusMetrics > div {
+  padding: 11px;
+  border-right: 1px solid var(--border);
+}
+.focusMetrics > div:last-child {
+  border: 0;
+}
+.focusMetrics span,
+.focusMetrics b {
+  display: block;
+}
+.focusMetrics span {
+  font-size: 8px;
+  color: var(--muted);
+}
+.focusMetrics b {
+  font: 16px Georgia;
+  margin-top: 4px;
+}
+.focusEmpty {
+  padding: 24px;
+  background: var(--canvas);
+  color: var(--muted);
+  font-size: 9px;
+  text-align: center;
+}
+.loanDesk {
+  margin-top: 22px;
+  border-top: 3px solid var(--gold);
+  padding-top: 15px;
+}
+.loanDeskHead {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 15px;
+}
+.loanMaster {
+  display: grid;
+  gap: 6px;
+  max-height: 400px;
+  overflow: auto;
+}
+.loanMaster article {
+  display: grid;
+  grid-template-columns: 55px 1.1fr 1.1fr 110px 100px 100px 85px 1.2fr 125px 45px;
+  gap: 5px;
+  align-items: center;
+  border: 1px solid var(--border);
+  padding: 7px;
+}
+.loanMaster input,
+.loanMaster select {
+  width: 100%;
+  min-width: 0;
+  height: 32px;
+  font-size: 8px;
+}
+.loanMaster article > b {
+  font-size: 8px;
+}
+.loanMaster article > button {
+  border: 0;
+  color: var(--danger);
+  padding: 0;
+}
+.customerMatch {
+  margin-top: 18px;
+  padding: 13px;
+  background: var(--canvas);
+}
+.customerMatch > div {
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  gap: 7px;
+}
+.comparisonActions {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin-top: 14px;
+}
+.comparisonActions span {
+  font-size: 8px;
+  color: var(--muted);
+}
+.loanCompare {
+  overflow-x: auto;
+  margin-top: 9px;
+}
+.loanCompare header,
+.loanCompare article {
+  display: grid;
+  grid-template-columns: 1.2fr 1.1fr repeat(5, 1fr);
+  gap: 7px;
+  align-items: center;
+  min-width: 1060px;
+}
+.loanCompare header {
+  background: var(--navy);
+  color: #fff;
+  padding: 8px;
+  font-size: 8px;
+}
+.loanCompare article {
+  border: 1px solid var(--border);
+  border-top: 0;
+  padding: 9px;
+  font-size: 9px;
+}
+.loanCompare article small {
+  display: block;
+  color: var(--muted);
+  font-size: 7px;
+  margin-top: 4px;
+}
+.loanCompare .good {
+  color: var(--success);
+}
+.loanCompare .bad {
+  color: var(--danger);
+}
+.loanCompare .wait {
+  color: #8c682a;
+}
+@media (max-width: 1050px) {
+  .focusGrid {
+    grid-template-columns: 1fr;
+  }
+  .focusList {
+    grid-template-columns: repeat(2, 1fr);
+  }
+  .focusForm {
+    grid-template-columns: repeat(3, 1fr);
+  }
+  .loanMaster article {
+    grid-template-columns: repeat(4, 1fr);
+  }
+  .customerMatch > div {
+    grid-template-columns: repeat(3, 1fr);
+  }
+}
+@media (max-width: 650px) {
+  .focusPanel {
+    padding: 13px;
+  }
+  .focusFilters,
+  .focusForm,
+  .customerMatch > div {
+    grid-template-columns: 1fr 1fr;
+  }
+  .focusList {
+    grid-template-columns: 1fr;
+  }
+  .focusMetrics {
+    grid-template-columns: 1fr 1fr;
+  }
+  .loanMaster article {
+    grid-template-columns: 1fr 1fr;
+  }
+  .loanMaster article > b {
+    grid-column: 1/-1;
+  }
+  .loanDeskHead {
+    display: block;
+  }
+  .comparisonActions {
+    flex-wrap: wrap;
+  }
+}
+@media print {
+  #focus-finance > .sectionTitle,
+  .focusTabs,
+  .focusFilters,
+  .focusList,
+  .propertyEditor,
+  .loanDeskHead,
+  .loanMaster,
+  .customerMatch,
+  .comparisonActions {
+    display: none !important;
+  }
+  .focusPanel {
+    border: 0;
+    box-shadow: none;
+    padding: 0;
+  }
+  .focusGrid {
+    display: none;
+  }
+  .loanCompare {
+    overflow: visible;
+  }
+  .appContent > .shell > *:not(#focus-finance) {
+    display: none !important;
+  }
+}

@@ -6,6 +6,7 @@ import "./documents.css";
 import "./fixes.css";
 import "./phase2.css";
 import "./premium.css";
+import "./focus.css";
 
 export const metadata: Metadata = { title: "Real Estate AI Analyzer", description: "公開データに基づく不動産仕入れ分析" };
 export const viewport: Viewport = { width: "device-width", initialScale: 1, themeColor: "#0b3b35" };
