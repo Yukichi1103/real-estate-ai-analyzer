@@ -1,5 +1,21 @@
 import { expect, test } from "@playwright/test";
 import {readFile} from "node:fs/promises";
+test("複数借入を投資シミュレーターへ反映する", async ({ page }) => {
+  await page.goto("/#focus-finance");
+  const desk = page.locator("#focus-finance");
+  await desk.getByRole("button", { name: "匿名架空デモ" }).click();
+  await desk.getByLabel("購入諸費用合計").fill("500000");
+  await desk.getByLabel("年間運営費合計").fill("300000");
+  await desk.getByRole("button", { name: "融資プランを追加" }).click();
+  await desk.getByText("融資プラン 1の条件・年次返済").click();
+  await desk.getByLabel("借入額", { exact: true }).fill("20000000");
+  await desk.getByRole("button", { name: "組み合わせに借入を追加" }).click();
+  await desk.getByLabel("借入額", { exact: true }).nth(1).fill("500000");
+  await desk.getByRole("button", { name: "投資シミュレーターへ反映" }).click();
+  const simulator = page.locator("#investment-simulator");
+  await expect(simulator.getByLabel("ローン2借入金額")).toHaveValue("500000");
+  await expect(simulator.getByLabel("自己資金", { exact: true })).toHaveValue("12000000");
+});
 test("確認済み資料を物件検索へ引き継ぐ", async ({ page }) => {
   await page.goto("/#documents");
   const documents = page.locator("#documents");

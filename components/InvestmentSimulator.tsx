@@ -1,7 +1,18 @@
 "use client";
-import{useMemo,useRef,useState}from"react";import{defaultInvestmentInput,simulateInvestment,type InvestmentInput,type InvestmentLoan}from"@/lib/investment-simulation";import{createInvestmentXlsx}from"@/lib/investment-xlsx";
+import{useEffect,useMemo,useRef,useState}from"react";import{defaultInvestmentInput,simulateInvestment,type InvestmentInput,type InvestmentLoan}from"@/lib/investment-simulation";import{createInvestmentXlsx}from"@/lib/investment-xlsx";
 const yen=(v:number)=>new Intl.NumberFormat("ja-JP",{style:"currency",currency:"JPY",maximumFractionDigits:0}).format(v);const pct=(v:number)=>Number.isFinite(v)?`${v.toFixed(2)}%`:"返済なし";const n=(v:string)=>Number(v)||0;const dl=(body:BlobPart|Uint8Array,name:string,type:string)=>{const part=body instanceof Uint8Array?new Uint8Array(body).buffer:body,u=URL.createObjectURL(new Blob([part],{type})),a=document.createElement("a");a.href=u;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(u),500)};
 export default function InvestmentSimulator(){const[input,setInput]=useState<InvestmentInput>(defaultInvestmentInput),[scenario,setScenario]=useState("中立"),[selectedYear,setSelectedYear]=useState(10),[message,setMessage]=useState(""),report=useRef<HTMLDivElement>(null);const result=useMemo(()=>simulateInvestment(input),[input]);const set=<K extends keyof InvestmentInput>(k:K,v:InvestmentInput[K])=>setInput(x=>({...x,[k]:v}));const patchLoan=(id:string,p:Partial<InvestmentLoan>)=>set("loans",input.loans.map(x=>x.id===id?{...x,...p}:x));const view=result.years[Math.min(result.years.length,selectedYear)-1];
+ useEffect(() => {
+   const receive = (event: Event) => {
+     const next = (event as CustomEvent<InvestmentInput>).detail;
+     setInput(next);
+     setScenario("中立");
+     setSelectedYear(10);
+     setMessage("比較プランを反映しました。土地・建物の内訳、税務・売却条件を入力してから税引後結果を確認してください。");
+   };
+   window.addEventListener("rea-investment-plan", receive);
+   return () => window.removeEventListener("rea-investment-plan", receive);
+ }, []);
  const applyScenario=(name:string)=>{setScenario(name);if(name==="強気")setInput(x=>({...x,vacancyRate:5,annualRentDecline:0,salePriceChange:.5,loans:x.loans.map(l=>({...l,rateRise:0}))}));if(name==="中立")setInput(x=>({...x,vacancyRate:10,annualRentDecline:.5,salePriceChange:-.5,loans:x.loans.map(l=>({...l,rateRise:0}))}));if(name==="弱気")setInput(x=>({...x,vacancyRate:20,annualRentDecline:1.5,salePriceChange:-2,repairAnnual:x.repairAnnual*1.2,loans:x.loans.map(l=>({...l,rateType:"variable",rateRise:2}))}))};
  const save=()=>{localStorage.setItem("rea-investment-simulation",JSON.stringify(input));setMessage("条件をこの端末のブラウザ内に保存しました。")},load=()=>{const v=localStorage.getItem("rea-investment-simulation");if(v)setInput(JSON.parse(v));setMessage(v?"保存条件を読み込みました。":"保存条件はありません。")};
  const csv=()=>{const head="年,年齢,満室賃料,空室控除,実効賃料,NOI,ローン返済,元金,利息,年間CF,累積CF,ローン残高,減価償却,不動産所得,税負担差額,売却価格,売却手取り\r\n",rows=result.years.map(x=>[x.year,x.age,x.fullRent,x.vacancyLoss,x.effectiveRent,x.noi,x.debtService,x.principal,x.interest,x.cashFlow,x.cumulativeCashFlow,x.loanBalance,x.depreciation,x.realEstateIncome,x.taxDifference,x.estimatedSalePrice,x.saleNet].join(",")).join("\r\n");dl("\uFEFF"+head+rows,"不動産投資シミュレーション.csv","text/csv;charset=utf-8")};
