@@ -1,5 +1,6 @@
 import { incomeTax } from "./investment-simulation";
 import type { RepaymentPurchase } from "./repayment-strategy";
+import { monthlyRent } from "./rent-market";
 
 export const taxYearRules = {
   2026: {
@@ -82,7 +83,7 @@ export function propertyTaxMonth(p: TaxPurchase, month: number, interest: number
   const rate = Math.ceil(1000 / life) / 1000;
   const monthly = building * rate / 12;
   const depreciation = Math.min(monthly, Math.max(0, building - 1 - monthly * elapsed));
-  return { income: ((p.annualRent ?? 0) - deductibleExpenses) / 12 - depreciation - interest, depreciation,
+  return { income: monthlyRent(p.annualRent ?? 0, elapsed, p.rentAssumption) - deductibleExpenses / 12 - depreciation - interest, depreciation,
     landInterest: interest * landInterestPercent / 100, interest };
 }
 

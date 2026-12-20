@@ -1,5 +1,24 @@
 import { expect, test } from "@playwright/test";
 import {readFile} from "node:fs/promises";
+test("公的家賃統計と将来賃料シナリオを確認できる", async ({page}) => {
+  await page.goto("/#focus-finance");
+  const desk = page.locator("#focus-finance");
+  await desk.getByRole("button", {name:"匿名架空デモ"}).click();
+  await desk.getByText("顧客別総合投資シミュレーター", {exact:true}).first().click();
+  const customer = page.locator("#customer-investment");
+  await customer.getByText("過去30年の家賃動向・類似物件", {exact:true}).click();
+  await expect(customer.getByRole("img", {name:"全国民営家賃指数の年平均"})).toBeVisible();
+  await expect(customer.getByText("比較対象 0件", {exact:false})).toBeVisible();
+  await customer.getByLabel("台帳から選択").selectOption({label:"匿名デモレジデンス（架空）（区分マンション）"});
+  await customer.getByLabel("購入年月").fill("2027-01");
+  await customer.getByLabel("購入諸費用合計").fill("0");
+  await customer.getByLabel("借入額").fill("0");
+  await customer.getByText("35年後の家賃シナリオ", {exact:true}).click();
+  await customer.getByLabel("シナリオ基準の年間満室賃料").fill("1200000");
+  await customer.getByRole("group", {name:"弱気"}).getByLabel("空室率（%）").fill("100");
+  await customer.getByLabel("収支へ適用する賃料").selectOption("弱気");
+  await expect(customer.getByText(/初年度平均月返済 0円.*初年度税引前CF -252,000円/)).toBeVisible();
+});
 test("繰り上げ返済戦略を比較できる", async ({page}) => {
   await page.goto("/#focus-finance");
   const desk = page.locator("#focus-finance");
@@ -44,7 +63,7 @@ test("顧客別購入計画に台帳物件を引き継ぐ", async ({ page }) => 
   await customer.getByLabel("借入額").fill("0");
   await expect(customer.getByText(/物件価格 32,000,000円.*必要自己資金 32,000,000円/)).toBeVisible();
   await customer.getByRole("button", { name: "購入物件を追加" }).click();
-  await expect(customer.getByText("購入物件 2")).toBeVisible();
+  await expect(customer.getByRole("group", { name: "購入物件 2", exact: true })).toBeVisible();
 });
 import { strFromU8, unzipSync } from "fflate";
 import { PDFDocument } from "pdf-lib";

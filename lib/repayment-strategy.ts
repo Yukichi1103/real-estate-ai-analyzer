@@ -1,4 +1,5 @@
 import type { Purchase } from "./customer-investment";
+import { monthlyRent } from "./rent-market";
 
 export type ExtraPayment = { month: string; amount: number; repeat: "一回" | "毎月" | "毎年" };
 export type RepaymentPurchase = Purchase & { extras?: ExtraPayment[]; extraFee?: number; reducePayment?: boolean };
@@ -27,7 +28,8 @@ export function compareRepayment(purchases: RepaymentPurchase[], strategy: Strat
   const months = [];
   for (let key = first; key <= end; key++) {
     const active = states.filter((s) => key >= s.start && key < s.start + 600);
-    const net = (s: typeof states[number]) => ((s.purchase.annualRent ?? 0) - (s.purchase.annualExpenses ?? 0)) / 12;
+    const rentFor = (s: typeof states[number]) => monthlyRent(s.purchase.annualRent ?? 0, key - s.start, s.purchase.rentAssumption);
+    const net = (s: typeof states[number]) => rentFor(s) - (s.purchase.annualExpenses ?? 0) / 12;
     const released = active.filter((s) => s.paidOff != null && s.paidOff < key).reduce((sum, s) => sum + Math.max(0, net(s)), 0);
     let payment = 0, extra = 0, fees = 0;
     const interestByProperty = states.map(() => 0);
@@ -83,7 +85,7 @@ export function compareRepayment(purchases: RepaymentPurchase[], strategy: Strat
         }
       }
     }
-    const rent = active.reduce((sum, s) => sum + (s.purchase.annualRent ?? 0) / 12, 0);
+    const rent = active.reduce((sum, s) => sum + rentFor(s), 0);
     const expenses = active.reduce((sum, s) => sum + (s.purchase.annualExpenses ?? 0) / 12, 0);
     const netOperations = rent - expenses;
     const cashFlow = netOperations - reserve - payment - extra - fees;

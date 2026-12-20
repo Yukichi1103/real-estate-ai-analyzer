@@ -1,5 +1,6 @@
 import { loanSchedule } from "./investment-simulation";
 import type { LoanProduct } from "./property-finance";
+import { monthlyRent, type RentAssumption } from "./rent-market";
 
 export function indicativeTerm(product: LoanProduct, age: number | null) {
   if (!product.source.trim() || !product.confirmedAt || age == null ||
@@ -16,13 +17,14 @@ export type Purchase = {
   name: string; price: number | null; costs: number | null; annualRent: number | null;
   annualExpenses: number | null; loan: number | null; rate: number | null; years: number | null;
   startMonth: string;
+  rentAssumption?: RentAssumption;
 };
 
 export function analyzePurchases(purchases: Purchase[]) {
   const calendar = new Map<number, { rent: number; expenses: number; payment: number; equity: number }>();
   const results = purchases.map((purchase, index) => {
     const {price, costs, annualRent, annualExpenses, loan, rate, years, startMonth} = purchase;
-    if (price == null || price <= 0 || costs == null || annualRent == null || annualExpenses == null ||
+    if (price == null || price <= 0 || costs == null || (annualRent == null && !purchase.rentAssumption) || annualExpenses == null ||
         loan == null || loan > price + costs || !/^\d{4}-(0[1-9]|1[0-2])$/.test(startMonth) ||
         (loan > 0 && (rate == null || years == null || !Number.isInteger(years) || years < 1 || years > 50))) return null;
     const payments: number[] = [];
@@ -36,14 +38,14 @@ export function analyzePurchases(purchases: Purchase[]) {
     for (let elapsed = 0; elapsed < 600; elapsed++) {
       const key = start + elapsed;
       const row = calendar.get(key) ?? { rent: 0, expenses: 0, payment: 0, equity: 0 };
-      row.rent += annualRent / 12;
+      row.rent += monthlyRent(annualRent ?? 0, elapsed, purchase.rentAssumption);
       row.expenses += annualExpenses / 12;
       row.payment += payments[elapsed] ?? 0;
       if (elapsed === 0) row.equity += equity;
       calendar.set(key, row);
     }
     const annualPayment = schedule[0]?.payment ?? 0;
-    const noi = annualRent - annualExpenses;
+    const noi = monthlyRent(annualRent ?? 0, 0, purchase.rentAssumption) * 12 - annualExpenses;
     return { price, loan, equity, annualPayment, annualCashFlow: noi - annualPayment,
       interest: schedule.reduce((sum, year) => sum + year.interest, 0),
       dscr: annualPayment > 0 ? noi / annualPayment : null };
