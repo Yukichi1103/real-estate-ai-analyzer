@@ -83,9 +83,12 @@ export default function RepaymentStrategies({ purchases, taxCustomer, age, onEdi
     add("購入戸数別比較", [["戸数", "購入額（円）", "借入（円）", "自己資金（円）", "平均月返済（円）", "年賃料（円）", "年経費（円）", "税前CF（円）", "税後CF（円）", "所得税（円）", "住民税割（円）", "税額差（円）"],
       ...Array.from({ length: purchases.length + 1 }, (_, count) => {
         const subset = purchases.slice(0, count), row = scenarios[count], detail = row && "payment" in row ? row : null;
+        const monthly = !detail && count > 0 ? compareRepayment(subset, selected, share, reserve, externalBudget)
+          .months.filter((m) => Math.floor(m.key / 12) === taxYear) : [];
+        const periodTotal = (key: "payment" | "rent" | "expenses" | "cashFlow") => monthly.reduce((total, month) => total + month[key], 0);
         return [count, sum(subset, "price"), sum(subset, "loan"), sum(subset, "price") + sum(subset, "costs") - sum(subset, "loan"),
-          detail ? detail.payment / 12 : count === 0 ? 0 : null, detail?.rent ?? null, detail?.expenses ?? null,
-          row?.beforeCF ?? null, row?.afterCF ?? null, row?.after.national ?? null, row?.after.local ?? null, row?.delta ?? null];
+          (detail?.payment ?? periodTotal("payment")) / 12, detail?.rent ?? periodTotal("rent"), detail?.expenses ?? periodTotal("expenses"),
+          row?.beforeCF ?? periodTotal("cashFlow"), row?.afterCF ?? null, row?.after.national ?? null, row?.after.local ?? null, row?.delta ?? null];
       })], { preview: true });
     add("月次収支", [["年月", "賃料（円）", "運営費（円）", "返済（円）", "繰上（円）", "手数料（円）", "税確保（円）", "税前CF（円）", "確保後CF（円）", "残債（円）"],
       ...current.months.map((m) => [monthLabel(m.key), m.rent, m.expenses, m.payment, m.extra, m.fees, taxes ? m.taxReserve : null, m.cashFlow + m.taxReserve, m.cashFlow, m.balance])], { pdfRows: 12 });
@@ -98,9 +101,9 @@ export default function RepaymentStrategies({ purchases, taxCustomer, age, onEdi
           months.reduce((total, month) => total + month.cashFlow + month.taxReserve, 0), row?.afterCF ?? null, row?.cumulative ?? null, months.at(-1)?.balance ?? 0];
       })]);
     add("節税比較", [["年", "購入前税額（円）", "購入後税額（円）", "所得税（円）", "復興税（円）", "住民税所得割（円）", "税額差（円）"],
-      ...annual.map((r) => [r.year, r.before.total, r.after.total, r.after.national, r.after.reconstruction, r.after.local, r.delta])]);
+      ...(annual.length ? annual.map((r) => [r.year, r.before.total, r.after.total, r.after.national, r.after.reconstruction, r.after.local, r.delta]) : [["税務条件未確認"]])]);
     add("減価償却", [["年", "減価償却（円）", "借入利息（円）", "不動産所得（円）"],
-      ...annual.map((r) => [r.year, r.depreciation, r.interest, r.after.propertyIncome])]);
+      ...(annual.length ? annual.map((r) => [r.year, r.depreciation, r.interest, r.after.propertyIncome]) : [["税務条件未確認"]])]);
     add("繰り上げ返済", [["戦略", "完済年月", "完済年齢", "利息（円）", "削減利息（円）", "手数料（円）", "追加自己資金（円）", "累積CF（円）", "60歳残債", "65歳残債"],
       ...cases.map((row, i) => [strategies[i], date(row.lastPayoff), age != null && Number.isFinite(row.lastPayoff) ? age + (row.lastPayoff - row.months[0].key) / 12 : null,
         row.interest, baseline.interest - row.interest, row.fees, row.injection, row.cumulative, balanceAtAge(row, 60), balanceAtAge(row, 65)])],
