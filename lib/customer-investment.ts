@@ -1,4 +1,16 @@
 import { loanSchedule } from "./investment-simulation";
+import type { LoanProduct } from "./property-finance";
+
+export function indicativeTerm(product: LoanProduct, age: number | null) {
+  if (!product.source.trim() || !product.confirmedAt || age == null ||
+      product.minAge == null || product.maxAgeAtMaturity == null || product.maxYears == null) {
+    return { years: null, message: "年齢・商品条件・出典の不足。期間を手入力してください。" };
+  }
+  const years = Math.floor(Math.min(50, product.maxYears, product.maxAgeAtMaturity - age));
+  return age < product.minAge || years < 1
+    ? { years: null, message: "登録された年齢条件では試算期間を設定できません。" }
+    : { years, message: "年齢と登録上限による参考期間。築年・構造・その他の審査条件は要確認。" };
+}
 
 export type Purchase = {
   name: string; price: number | null; costs: number | null; annualRent: number | null;

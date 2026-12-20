@@ -1,12 +1,14 @@
 "use client";
 
 import { useState } from "react";
-import { analyzePurchases, type Purchase } from "@/lib/customer-investment";
+import { analyzePurchases, indicativeTerm, type Purchase } from "@/lib/customer-investment";
 import { propertyOperations, type FocusProperty, type LoanProduct } from "@/lib/property-finance";
+import RepaymentStrategies from "./RepaymentStrategies";
+import type { RepaymentPurchase } from "@/lib/repayment-strategy";
 
 const blank: Purchase = { name: "", price: null, costs: null, annualRent: null, annualExpenses: null,
   loan: null, rate: null, years: null, startMonth: "" };
-type Slot = Purchase & { propertyId?: string; productId?: string };
+type Slot = RepaymentPurchase & { propertyId?: string; productId?: string };
 const yen = (n: number | null) => n == null ? "未確認" : Math.round(n).toLocaleString("ja-JP") + "円";
 const numberField = (label: string, value: number | null, change: (n: number | null) => void) =>
   <label>{label}<input type="number" min="0" step="any" value={value ?? ""} onChange={(event) => {
@@ -34,6 +36,7 @@ export default function CustomerInvestment({ properties, products }: { propertie
     {slots.map((slot, index) => {
       const property = properties.find((p) => p.id === slot.propertyId);
       const product = eligibleProducts.find((p) => p.id === slot.productId);
+      const term = product && indicativeTerm(product, customer["年齢"] ?? null);
       const result = results[index];
       return <fieldset key={index} className="focusForm"><legend>購入物件 {index + 1}</legend>
         <label>台帳から選択<select value={slot.propertyId ?? ""} onChange={(event) => {
@@ -50,7 +53,7 @@ export default function CustomerInvestment({ properties, products }: { propertie
         {numberField("年間運営経費", slot.annualExpenses, (annualExpenses) => update(index, { annualExpenses }))}
         <label>金融機関・商品<select value={slot.productId ?? ""} onChange={(event) => {
           const selected = eligibleProducts.find((item) => item.id === event.target.value);
-          update(index, { productId: selected?.id, rate: selected?.appliedRate ?? null, years: selected?.maxYears ?? null,
+          update(index, { productId: selected?.id, rate: selected?.appliedRate ?? null, years: selected ? indicativeTerm(selected, customer["年齢"] ?? null).years : null,
             loan: selected?.ltv != null && slot.price != null ? Math.min(slot.price * selected.ltv / 100, selected.maxAmount ?? Infinity) : null });
         }}><option value="">手入力</option>{eligibleProducts.filter((p) => !property || p.propertyTypes.includes(property.type)).map((p) =>
           <option key={p.id} value={p.id}>{p.institution} {p.productName}</option>)}</select></label>
@@ -58,6 +61,7 @@ export default function CustomerInvestment({ properties, products }: { propertie
         {numberField("適用金利（%）", slot.rate, (rate) => update(index, { rate }))}
         {numberField("返済期間（年）", slot.years, (years) => update(index, { years }))}
         {product && <p>{product.source} ／ 確認日 {product.confirmedAt} ／ 完済年齢上限 {product.maxAgeAtMaturity ?? "未確認"} ／ 手数料 {yen(product.fee)}</p>}
+        {term && <p>{term.message} {term.years != null && <button type="button" onClick={() => update(index, { years: term.years })}>参考期間 {term.years}年を適用</button>}</p>}
         {property && <p>台帳の登録内容　{property.address || "所在地未確認"} ／ {property.builtDate || property.builtYear || "築年未確認"} ／ {property.structure || "構造未確認"} ／ {property.area ?? "面積未確認"}㎡</p>}
         <p>{result ? `必要自己資金 ${yen(result.equity)} ／ 平均月返済 ${yen(result.annualPayment / 12)} ／ 初年度税引前CF ${yen(result.annualCashFlow)} ／ 総利息 ${yen(result.interest)} ／ DSCR ${result.dscr?.toFixed(2) ?? "算定対象外"}` : "入力不足または借入額・期間が範囲外のため算定不能"}</p>
         {index === slots.length - 1 && index > 0 && <button onClick={() => setSlots((old) => old.slice(0, -1))}>最後の物件を削除</button>}
@@ -77,6 +81,7 @@ export default function CustomerInvestment({ properties, products }: { propertie
           </tr>)}</tbody></table></div>
       </details>
     </> : <p>全物件の条件を入力すると合計を表示します。</p>}
+    {total && <RepaymentStrategies purchases={slots} age={customer["年齢"] ?? null} onEdit={update} />}
     <p>返済は入力金利が継続する元利均等の試算です。商品条件への適合や融資承認の判定は別途確認してください。</p>
   </section>;
 }

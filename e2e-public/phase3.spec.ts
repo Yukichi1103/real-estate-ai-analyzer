@@ -1,4 +1,21 @@
 import{test,expect}from"@playwright/test";
+test("繰り上げ返済戦略を比較できる", async ({page}) => {
+  await page.goto("./#focus-finance");
+  const desk = page.locator("#focus-finance");
+  await desk.getByRole("button", {name:"匿名架空デモ"}).click();
+  await desk.getByText("顧客別総合投資シミュレーター", {exact:true}).first().click();
+  const workspace = page.locator("#customer-investment");
+  await workspace.getByLabel("台帳から選択").selectOption({label:"匿名デモレジデンス（架空）（区分マンション）"});
+  await workspace.getByLabel("購入年月").fill("2027-01");
+  await workspace.getByLabel("購入諸費用合計").fill("0");
+  await workspace.getByLabel("借入額").fill("1200000");
+  await workspace.getByLabel("適用金利（%）").fill("0");
+  await workspace.getByLabel("返済期間（年）").fill("2");
+  const strategies = workspace.getByRole("region", {name:"繰り上げ返済の戦略比較"});
+  await strategies.getByLabel("自動充当割合（%）").fill("100");
+  await expect(strategies.getByRole("row", {name:/高金利優先/})).toBeVisible();
+  await expect(strategies.getByRole("img", {name:"通常・任意・連鎖の合算残高推移"})).toBeVisible();
+});
 test("customer investment opens in the published property desk", async ({ page }) => {
   await page.goto("./#focus-finance");
   const desk = page.locator("#focus-finance");
