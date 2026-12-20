@@ -1,5 +1,19 @@
 import { expect, test } from "@playwright/test";
 import {readFile} from "node:fs/promises";
+test("顧客別購入計画に台帳物件を引き継ぐ", async ({ page }) => {
+  await page.goto("/#focus-finance");
+  const desk = page.locator("#focus-finance");
+  await desk.getByRole("button", { name: "匿名架空デモ" }).click();
+  await desk.getByText("顧客別総合投資シミュレーター", { exact: true }).first().click();
+  const customer = page.locator("#customer-investment");
+  await customer.getByLabel("台帳から選択").selectOption({ label: "匿名デモレジデンス（架空）（区分マンション）" });
+  await customer.getByLabel("購入年月").fill("2027-01");
+  await customer.getByLabel("購入諸費用合計").fill("0");
+  await customer.getByLabel("借入額").fill("0");
+  await expect(customer.getByText(/物件価格 32,000,000円.*必要自己資金 32,000,000円/)).toBeVisible();
+  await customer.getByRole("button", { name: "購入物件を追加" }).click();
+  await expect(customer.getByText("購入物件 2")).toBeVisible();
+});
 import { strFromU8, unzipSync } from "fflate";
 import { PDFDocument } from "pdf-lib";
 

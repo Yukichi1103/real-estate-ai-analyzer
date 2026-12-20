@@ -1,4 +1,13 @@
 import{test,expect}from"@playwright/test";
+test("customer investment opens in the published property desk", async ({ page }) => {
+  await page.goto("./#focus-finance");
+  const desk = page.locator("#focus-finance");
+  await desk.getByText("顧客別総合投資シミュレーター", { exact: true }).first().click();
+  const customer = page.locator("#customer-investment");
+  await customer.getByLabel("自己資金", { exact: true }).fill("1000000");
+  await customer.getByRole("button", { name: "購入物件を追加" }).click();
+  await expect(customer.getByText("購入物件 2")).toBeVisible();
+});
 test("public customer proposal downloads directly", async ({ page }) => {
   await page.goto("./#focus-finance");
   const desk = page.locator("#focus-finance");

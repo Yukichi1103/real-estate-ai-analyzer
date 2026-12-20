@@ -2,6 +2,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { prefectures } from "@/lib/prefectures";
 import FinancePlans from "./FinancePlans";
+import CustomerInvestment from "./CustomerInvestment";
 import PropertyOperationsEditor from "./PropertyOperationsEditor";
 import {
   compareLoans,
@@ -210,6 +211,9 @@ export default function FocusPropertyFinance() {
         <span className="tag">重点開発</span>
       </div>
       <div className="focusPanel">
+        <details><summary>顧客別総合投資シミュレーター</summary>
+          <CustomerInvestment properties={items} products={products} />
+        </details>
         {property && <>
           <PropertyOperationsEditor key={`operations-${property.id}`} property={property} update={update} />
           <FinancePlans key={`financing-${property.id}`} property={property} products={products} />
