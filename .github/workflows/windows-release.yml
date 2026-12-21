@@ -62,7 +62,18 @@ jobs:
           $hashes | Set-Content -LiteralPath (Join-Path $dist "SHA256SUMS.txt") -Encoding ascii
           Expand-Archive -LiteralPath (Join-Path $dist "RealEstateAIAnalyzer-Portable.zip") -DestinationPath "windows-qa"
       - name: Test extracted Windows application
-        run: node scripts/test-windows-desktop.mjs windows-qa/RealEstateAIAnalyzer.exe
+        shell: pwsh
+        run: |
+          $webviewKey = "HKLM:\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}"
+          $runtime = Get-ItemPropertyValue -LiteralPath $webviewKey -Name pv -ErrorAction SilentlyContinue
+          if (!$runtime -or $runtime -eq "0.0.0.0") {
+            $installer = Join-Path $env:RUNNER_TEMP "MicrosoftEdgeWebView2Setup.exe"
+            Invoke-WebRequest -Uri "https://go.microsoft.com/fwlink/p/?LinkId=2124703" -OutFile $installer
+            $setup = Start-Process -FilePath $installer -ArgumentList "/silent","/install" -WindowStyle Hidden -PassThru -Wait
+            if ($setup.ExitCode -ne 0) { throw "WebView2 installation exited $($setup.ExitCode)." }
+          }
+          Get-ChildItem -LiteralPath "${env:ProgramFiles(x86)}\Microsoft\EdgeWebView\Application" -Name
+          node scripts/test-windows-desktop.mjs windows-qa/RealEstateAIAnalyzer.exe
       - name: Upload distributables
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v4

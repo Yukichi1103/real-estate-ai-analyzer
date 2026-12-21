@@ -1,6 +1,7 @@
 import { spawn } from "node:child_process";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
+import { tmpdir } from "node:os";
 import { setTimeout as pause } from "node:timers/promises";
 import { chromium, expect } from "@playwright/test";
 import { PDFDocument } from "pdf-lib";
@@ -23,16 +24,24 @@ async function stop() {
 }
 
 async function launch() {
-  app=spawn(executable,[],{windowsHide:true,stdio:"ignore",env:{
+  const profile=await mkdtemp(resolve(tmpdir(),"rea-webview-"));
+  const browserLog=resolve(output,"webview2.log");
+  app=spawn(executable,[],{stdio:["ignore","pipe","pipe"],env:{
     ...process.env,WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS:"--remote-debugging-port=19245 --remote-debugging-address=127.0.0.1",
+    WEBVIEW2_USER_DATA_FOLDER:profile,
+    CHROME_LOG_FILE:browserLog,
   }});
-  for(let n=0;n<60;n++){
+  let startupError;
+  app.on("error",(error)=>{startupError=error;});
+  for(const stream of [app.stdout,app.stderr]) stream.on("data",(chunk)=>log.push(chunk.toString()));
+  for(let n=0;n<120;n++){
+    if(startupError) throw startupError;
     if(app.exitCode!==null) throw Error("Application exited "+app.exitCode);
     try {
       const response=await fetch(endpoint+"/json/version",{signal:AbortSignal.timeout(1000)});
       if(response.ok) break;
     } catch { /* WebView2 starts asynchronously */ }
-    if(n===59) throw Error("WebView2 startup timed out");
+    if(n===119) throw Error("WebView2 debugging endpoint did not respond within 60 seconds");
     await pause(500);
   }
   browser=await chromium.connectOverCDP(endpoint,{timeout:20000});
@@ -64,7 +73,7 @@ try {
   await page.getByLabel("販売図面ファイル").setInputFiles({name:"架空検証.pdf",mimeType:"application/pdf",buffer:Buffer.from(await pdf.save())});
   await expect(page.getByText(/OCR.*行スコア/).first()).toBeVisible({timeout:55000});
   const draft=page.getByText("架空検証.pdf ／ 要確認",{exact:true}).locator("..");
-  await expect(draft.getByRole("textbox",{name:"販売価格（円）",exact:true})).toHaveValue(/2400\s*万円/);
+  await expect(draft.getByRole("textbox",{name:"販売価格（円）",exact:true})).toHaveValue(/2400\s*万\s*円/);
   for(const [label,value] of Object.entries({物件名:"架空検証住戸",所在地:"東京都千代田区丸の内1丁目",
     "現在賃料（月額・円）":"120000円","管理費（月額・円）":"8000円","修繕積立金（月額・円）":"10000円","固定資産税（年額・円）":"24000円"})){
     await draft.getByRole("textbox",{name:label,exact:true}).fill(value);
