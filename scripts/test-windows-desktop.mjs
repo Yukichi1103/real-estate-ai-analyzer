@@ -1,4 +1,4 @@
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { tmpdir } from "node:os";
@@ -27,7 +27,7 @@ async function launch() {
   const profile=await mkdtemp(resolve(tmpdir(),"rea-webview-"));
   const browserLog=resolve(output,"webview2.log");
   app=spawn(executable,[],{stdio:["ignore","pipe","pipe"],env:{
-    ...process.env,WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS:"--remote-debugging-port=19245 --remote-debugging-address=127.0.0.1",
+    ...process.env,WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS:`--remote-debugging-port=19245 --enable-logging --log-file="${browserLog}"`,
     WEBVIEW2_USER_DATA_FOLDER:profile,
     CHROME_LOG_FILE:browserLog,
   }});
@@ -41,7 +41,14 @@ async function launch() {
       const response=await fetch(endpoint+"/json/version",{signal:AbortSignal.timeout(1000)});
       if(response.ok) break;
     } catch { /* WebView2 starts asynchronously */ }
-    if(n===119) throw Error("WebView2 debugging endpoint did not respond within 60 seconds");
+    if(n===119) {
+      const diagnostic=execFileSync("powershell.exe",["-NoProfile","-Command",
+        "Get-Process RealEstateAIAnalyzer,msedgewebview2 -ErrorAction SilentlyContinue | Select-Object ProcessName,Id,SessionId,MainWindowTitle | Out-String; netstat -ano -p tcp | Select-String ':19245'"],
+        {encoding:"utf8",timeout:10000,windowsHide:true});
+      console.error(diagnostic);
+      log.push(diagnostic);
+      throw Error("WebView2 debugging endpoint did not respond within 60 seconds");
+    }
     await pause(500);
   }
   browser=await chromium.connectOverCDP(endpoint,{timeout:20000});
