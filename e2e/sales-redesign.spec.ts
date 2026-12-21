@@ -97,7 +97,7 @@ test("家賃の期間と比較条件を切り替え、成約データが不足�
   await page.goto("./");
   const property=page.locator("#step-2 > fieldset");
   await property.getByText("物件詳細・家賃の比較条件",{exact:true}).click();
-  for (const [label,value] of Object.entries({"比較エリア（市区町村）":"架空市","最寄り駅":"試験","駅徒歩（分）":"5","間取り":"1LDK","専有面積（㎡）":"40","築年月":"2000年4月"})) {
+  for (const [label,value] of Object.entries({"比較エリア（市区町村）":"架空市","最寄り駅":"試験","駅徒歩（分）":"5","間取り":"1LDK","専有面積（㎡）":"40","築年月":"平成12年4月"})) {
     await property.getByLabel(label,{exact:true}).fill(value);
   }
   await page.getByLabel("分析期間").selectOption("5");

@@ -4,7 +4,7 @@ import { useMemo, useState } from "react";
 import SalesLedger, { listingLabel, type ManagementCompany, type SavedListing } from "./SalesLedger";
 import SalesRent from "./SalesRent";
 import { salesFieldLabels } from "./SalesSheetImport";
-import { sheetNumber, type SheetFields } from "@/lib/sales-sheet";
+import { sheetBuiltYear, sheetNumber, type SheetFields } from "@/lib/sales-sheet";
 import { emptySalesLoan, financingPlans, firstYearPayments, loanReady, repaymentRatio, salesFunding, taxComparison, type SalesLoanInput } from "@/lib/sales-finance";
 import { compareRepayment, monthKey, monthLabel, type RepaymentLoan } from "@/lib/repayment-strategy";
 import { conservativeTaxReserve, type TaxCustomer, type TaxPurchase } from "@/lib/customer-tax";
@@ -123,10 +123,10 @@ export default function SalesSimulator() {
   };
   const startYear= new Date().getFullYear();
   const rentTargets=shown.map(({slot,rent},i)=>{
-    const built=Number(slot.fields.builtDate?.normalize("NFKC").match(/^\d{4}/)?.[0]);
+    const built=sheetBuiltYear(slot.fields.builtDate, startYear);
     return {label:slotName(slot,i),rent,target:{area:slot.area,station:slot.fields.nearestStation ?? "",
       walk:sheetNumber("walkMinutes",slot.fields.walkMinutes) ?? -1, layout:slot.fields.layout ?? "", sqm:sheetNumber("exclusiveArea",slot.fields.exclusiveArea) ?? 0,
-      age:built > 1800 && startYear >= built ? startYear-built : -1, structure:slot.fields.structure ?? ""}};
+      age:built == null ? -1 : startYear-built, structure:slot.fields.structure ?? ""}};
   });
   return <main className="salesShell">
     <header className="salesHeader"><p>Real Estate AI Analyzer</p><h1>顧客別投資シミュレーター</h1>

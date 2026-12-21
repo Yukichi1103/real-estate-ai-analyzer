@@ -88,6 +88,19 @@ export function candidateValueKey(key: SheetKey, value: string) {
   return numericSheetKeys.includes(key) ? sheetNumber(key, value) ?? cleanSheetValue(value) : cleanSheetValue(value).replace(/\s+/g, "");
 }
 
+export function sheetBuiltYear(raw = "", year = new Date().getFullYear()) {
+  const value = cleanSheetValue(raw).replace(/\s+/g, "");
+  const date = value.match(/^(?:(\d{4})|(明治|大正|昭和|平成|令和|明|大|昭|平|令)(元|\d{1,2}))(?:(?:年|[./-])(\d{1,2})(?:月)?)?年?$/);
+  if (!date) return null;
+  const eras: Record<string, [number, number]> = { 明:[1868,45], 大:[1912,15], 昭:[1926,64], 平:[1989,31], 令:[2019,year-2018] };
+  const era = date[2] ? eras[date[2][0]] : undefined;
+  const eraYear = date[3] === "元" ? 1 : Number(date[3]);
+  const month = date[4] ? Number(date[4]) : null;
+  const western = date[1] ? Number(date[1]) : era![0] + eraYear - 1;
+  if (western < 1868 || western > year || (era && (eraYear < 1 || eraYear > era[1])) || (month != null && (month < 1 || month > 12))) return null;
+  return western;
+}
+
 export function sheetFieldIssue(key: SheetKey, raw: string, year = new Date().getFullYear()) {
   const value = cleanSheetValue(raw);
   if (!value) return undefined;
@@ -97,11 +110,7 @@ export function sheetFieldIssue(key: SheetKey, raw: string, year = new Date().ge
     return "所在地の自治体名・番地を原本で確認してください。";
   }
   if (key === "builtDate") {
-    const date = value.match(/^(?:(\d{4})|([明大昭平令])[治正和成和]?(元|\d{1,2}))(?:年|[./-])(\d{1,2})(?:月)?$/);
-    const first: Record<string, number> = { 明: 1868, 大: 1912, 昭: 1926, 平: 1989, 令: 2019 };
-    const eraYear = date?.[3] === "元" ? 1 : Number(date?.[3]);
-    const western = date ? date[1] ? Number(date[1]) : first[date[2]] + eraYear - 1 : 0;
-    if (!date || western < 1868 || western > year || Number(date[4]) < 1 || Number(date[4]) > 12) return "築年月の年・月を原本で確認してください。";
+    if (sheetBuiltYear(value, year) == null || !/(?:年|[./-])\s*\d{1,2}(?:月)?$/.test(value)) return "築年月の年・月を原本で確認してください。";
   }
   if (key === "exclusiveArea" && amount != null && (amount < 5 || amount > 1000)) return "専有面積が5〜1,000㎡の確認範囲外です。";
   if (key === "salePrice" && amount != null && (amount < 100000 || amount > 10000000000)) return "販売価格の桁と円・万円を確認してください。";

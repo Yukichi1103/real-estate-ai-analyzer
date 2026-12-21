@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { candidateValueKey, salesSheetCandidates, sheetFieldIssue, sheetIdentity, sheetNumber } from "./sales-sheet";
+import { candidateValueKey, salesSheetCandidates, sheetBuiltYear, sheetFieldIssue, sheetIdentity, sheetNumber } from "./sales-sheet";
 
 test("出典ページ付きで候補を残し、推定額・期間の異なる金額を入力候補にしない", () => {
   const fields = salesSheetCandidates([
@@ -17,6 +17,8 @@ test("出典ページ付きで候補を残し、推定額・期間の異なる�
 test("検証範囲と単位を示し、異なる表記の同額候補を同一視する", () => {
   expect(candidateValueKey("salePrice", "２４８０万円")).toBe(candidateValueKey("salePrice", "24,800,000円"));
   expect(sheetFieldIssue("builtDate", "令和元年10月", 2026)).toBeUndefined();
+  expect(sheetBuiltYear("平成12年4月", 2026)).toBe(2000);
+  expect(sheetBuiltYear("平成32年4月", 2026)).toBeNull();
   expect(sheetFieldIssue("builtDate", "2025年18月", 2026)).toContain("年・月");
   expect(sheetFieldIssue("exclusiveArea", "3200㎡")).toContain("確認範囲外");
   expect(sheetFieldIssue("salePrice", "2400ドル")).toContain("単位");
