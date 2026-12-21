@@ -12,10 +12,12 @@ type Draft = {
   file: File; pages: number; page: number; reviewed: Partial<Record<SheetKey, boolean>>;
   region?: SheetRegion; showOriginal?: boolean;
 };
-const labels = { ...propertyLabels, landShare: "土地割合（%）", buildingShare: "建物割合（%）" };
+export const salesFieldLabels = { ...propertyLabels, room: "部屋番号", landShare: "土地割合（%）", buildingShare: "建物割合（%）" };
+const labels = salesFieldLabels;
 
-export default function SalesSheetImport({ capacity, existing, onApply }: {
+export default function SalesSheetImport({ capacity, existing, onApply, onRegister }: {
   capacity: number; existing: SheetFields[]; onApply: (fields: SheetFields[]) => void;
+  onRegister?: (items: { fields: SheetFields; file: File; pages: number }[]) => void;
 }) {
   const [drafts, setDrafts] = useState<Draft[]>([]);
   const [message, setMessage] = useState("");
@@ -36,7 +38,7 @@ export default function SalesSheetImport({ capacity, existing, onApply }: {
         const pages = await readSalesSheet(file, setMessage);
         const candidates = salesSheetCandidates(pages);
         const fields: SheetFields = {};
-        const ambiguous = (["propertyName", "address"] as const).some((key) =>
+        const ambiguous = (["propertyName", "address", "room"] as const).some((key) =>
           new Set((candidates[key] ?? []).filter((value) => !value.ocr).map(({ value }) => value)).size > 1);
         for (const key of sheetKeys) {
           const values = candidates[key] ?? [];
@@ -44,7 +46,7 @@ export default function SalesSheetImport({ capacity, existing, onApply }: {
         }
         results.push({ name: file.name, file, page: 1, pages: new Set(pages.map(({location}) => location)).size,
           fields, candidates, approved: false, reviewed: {},
-          error: ambiguous ? "複数の物件名・所在地候補があります。単一物件のファイルに分けるか、原本から該当物件の値のみ入力してください。" : undefined });
+          error: ambiguous ? "複数の物件名・所在地・部屋番号候補があります。単一物件のファイルに分けるか、原本から該当物件の値のみ入力してください。" : undefined });
       } catch {
         results.push({ name: file.name, file, page: 1, pages: 1, fields: {}, candidates: {}, approved: false, reviewed: {},
           error: "読み取れませんでした。形式・容量（20 MB）・PDFページ数（12ページ）を確認するか、原本を見て入力してください。" });
@@ -55,7 +57,7 @@ export default function SalesSheetImport({ capacity, existing, onApply }: {
     setBusy(false);
   };
   const apply = () => {
-    const known = new Set(existing.map(sheetIdentity).filter((key) => key !== "|"));
+    const known = new Set(existing.map(sheetIdentity).filter((key) => key !== "||"));
     if (!selected.length || selected.length > capacity) return;
     const reviewedFields: SheetFields[] = [];
     for (const draft of selected) {
@@ -76,15 +78,16 @@ export default function SalesSheetImport({ capacity, existing, onApply }: {
       }
       const key = sheetIdentity(fields);
       if (known.has(key)) {
-        setMessage("物件名・所在地が一致する物件があります。部屋番号を確認するか、重複する資料を除外してください。");
+        setMessage("物件名・所在地・部屋番号が一致する物件があります。重複する資料を除外してください。");
         return;
       }
       known.add(key);
       reviewedFields.push(fields);
     }
-    onApply(reviewedFields);
+    if (onRegister) onRegister(selected.map(({ file, pages }, index) => ({ file, pages, fields: reviewedFields[index] })));
+    else onApply(reviewedFields);
     setDrafts((old) => old.filter((draft) => !selected.includes(draft)));
-    setMessage(selected.length + "件を購入物件に反映しました。");
+    setMessage(selected.length + (onRegister ? "件を販売図面台帳に登録しました。" : "件を購入物件に反映しました。"));
   };
   return <details><summary>販売図面から購入物件を追加</summary>
     <p>PDF・JPEG・PNG・XLSXを最大3件。物件ごとにファイルを分けてください。資料はこの端末の画面内で処理します。</p>
@@ -124,6 +127,6 @@ export default function SalesSheetImport({ capacity, existing, onApply }: {
           Object.fromEntries(sheetKeys.filter((key) => draft.fields[key]?.trim()).map((key) => [key, true])) : {} })} />原本と照合し、入力した項目を承認する</label>
       <button type="button" disabled={busy} onClick={() => setDrafts((old) => old.filter((_, i) => i !== index))}>この資料を除外</button>
     </details>)}
-    <button type="button" disabled={busy || !selected.length || capacity < selected.length} onClick={apply}>承認済み物件を反映</button>
+    <button type="button" disabled={busy || !selected.length || capacity < selected.length} onClick={apply}>{onRegister ? "承認済み物件を台帳へ登録" : "承認済み物件を反映"}</button>
   </details>;
 }

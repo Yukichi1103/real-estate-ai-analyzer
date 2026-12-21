@@ -1,0 +1,266 @@
+"use client";
+
+import { useMemo, useState } from "react";
+import SalesLedger, { listingLabel, type ManagementCompany, type SavedListing } from "./SalesLedger";
+import SalesRent from "./SalesRent";
+import { salesFieldLabels } from "./SalesSheetImport";
+import { sheetNumber, type SheetFields } from "@/lib/sales-sheet";
+import { emptySalesLoan, financingPlans, firstYearPayments, loanReady, repaymentRatio, salesFunding, taxComparison, type SalesLoanInput } from "@/lib/sales-finance";
+import { compareRepayment, monthKey, monthLabel, type RepaymentLoan } from "@/lib/repayment-strategy";
+import { conservativeTaxReserve, type TaxCustomer, type TaxPurchase } from "@/lib/customer-tax";
+
+type Num = number | null;
+type Prepayment = { id: string; year: Num; amount: Num; loan: number };
+type Slot = { fields: SheetFields; listingId: string; managerId: string; area: string; start: string; costs: Num;
+  plan: number; evaluation: Num; main: SalesLoanInput; secondary: SalesLoanInput;
+  life: Num; building: Num; necessary: Num; landInterest: Num; extras: Prepayment[] };
+type Household = { salary: Num; age: Num; existingAnnual: Num; social: Num; spouse: boolean; spouseIncome: Num; spouseSenior: boolean;
+  dependents: TaxCustomer["dependents"]; otherIncome: Num; otherNational: Num; otherLocal: Num };
+const emptySlot = (): Slot => ({ fields:{}, listingId:"", managerId:"", area:"", start:"", costs:null, plan:0, evaluation:null,
+  main:emptySalesLoan, secondary:emptySalesLoan, life:null, building:null, necessary:null, landInterest:null, extras:[] });
+const householdStart: Household = { salary:null, age:null, existingAnnual:null, social:null, spouse:false, spouseIncome:null, spouseSenior:false,
+  dependents:[0,0,0,0], otherIncome:null, otherNational:null, otherLocal:null };
+const sectionNames = ["顧客情報","物件情報・販売図面","金融機関・返済比率","購入後の収支","繰り上げ返済","家賃相場","節税"];
+const yen = (n: Num | undefined) => n == null ? "算定不能" : Math.round(n).toLocaleString("ja-JP") + "円";
+const percent = (n: Num) => n == null ? "算定不能" : n.toFixed(2) + "%";
+const slotName = (slot: Slot, i:number) => [slot.fields.propertyName,slot.fields.room].filter(Boolean).join(" ") || "物件 " + (i+1);
+const total = (values: Num[]) => values.every((n) => n != null) ? values.reduce<number>((sum,n) => sum+n!,0) : null;
+const eligibleDate = (value: string) => /^\d{4}-(0[1-9]|1[0-2])$/.test(value);
+
+function NumberInput({label, value, change, max}: {label:string; value:Num; change:(n:Num)=>void; max?:number}) {
+  return <label>{label}<input type="number" min="0" max={max} step="any" value={value ?? ""} onChange={(e) => {
+    const n=e.currentTarget.valueAsNumber;
+    change(Number.isFinite(n) && n >= 0 && (max == null || n <= max) ? n : null);
+  }}/></label>;
+}
+
+function LoanInputs({ label, data, change }: { label: string; data: SalesLoanInput; change:(patch:Partial<SalesLoanInput>)=>void }) {
+  return <fieldset><legend>{label}</legend><div className="salesGrid">
+    <NumberInput label="実際の融資額（円）" value={data.amount} change={(amount) => change({amount})}/>
+    <NumberInput label="融資上限（円・任意）" value={data.limit} change={(limit) => change({limit})}/>
+    <NumberInput label="年利（%）" value={data.rate} change={(rate) => change({rate})} max={100}/>
+    <NumberInput label="融資期間（年）" value={data.years} change={(years) => change({years})} max={50}/>
+  </div></fieldset>;
+}
+
+function modelPurchase(slot: Slot, i: number) {
+  const price=sheetNumber("salePrice",slot.fields.salePrice);
+  const plan=financingPlans[slot.plan];
+  const funding=salesFunding(price,slot.costs,slot.evaluation,!!plan[2],slot.main,slot.secondary);
+  const rent=sheetNumber("currentRent",slot.fields.currentRent), management=sheetNumber("managementFee",slot.fields.managementFee);
+  const reserve=sheetNumber("repairReserve",slot.fields.repairReserve), fixed=sheetNumber("propertyTax",slot.fields.propertyTax);
+  const expenses=total([management == null ? null : management*12,reserve == null ? null : reserve*12,fixed]);
+  const loans: RepaymentLoan[]=[{ loan:funding?.mainLoan ?? null,rate:slot.main.rate,years:slot.main.years }];
+  if (plan[2]) loans.push({ loan:funding?.secondaryLoan ?? null,rate:slot.secondary.rate,years:slot.secondary.years });
+  const purchase: TaxPurchase={name:slotName(slot,i),price,costs:slot.costs,annualRent:rent == null ? null : rent*12,
+    annualExpenses:expenses,startMonth:slot.start,loan:funding?.total ?? null, rate:null, years:null, loans};
+  if (price != null && slot.life != null && Number.isInteger(slot.life) && slot.life > 0 && slot.life <= 60 &&
+      slot.building != null && slot.building <= price && slot.necessary != null &&
+      (slot.landInterest != null || funding?.total === 0)) {
+    purchase.tax={building:slot.building,life:slot.life,deductibleExpenses:slot.necessary,landInterestPercent:slot.landInterest ?? 0};
+  }
+  if (eligibleDate(slot.start)) for (const [index,loan] of loans.entries()) {
+    loan.extras=slot.extras.flatMap((event) => event.loan === index && event.year != null && Number.isInteger(event.year) &&
+      event.year >= 1 && event.year <= 50 && event.amount != null && event.amount > 0 ?
+      [{month:monthLabel(monthKey(slot.start)+(event.year-1)*12),amount:event.amount,repeat:"一回" as const}] : []);
+  }
+  const missing = [
+    (price == null || price <= 0) && "販売価格", !eligibleDate(slot.start) && "購入年月", slot.costs == null && "購入諸費用",
+    rent == null && "月額賃料", management == null && "月額管理費", reserve == null && "月額修繕積立金", fixed == null && "年額固定資産税",
+    !funding && "評価額", funding?.invalid && "融資額の合計", !loans.every(loanReady) && "借入額・金利・融資期間"
+  ].filter(Boolean);
+  const payments=funding && !funding.invalid ? firstYearPayments(purchase) : loans.map(() => null);
+  return { slot, price, plan, funding, rent, management, reserve, fixed, expenses, purchase, payments, missing };
+}
+
+function LoanBalance({ baseline, plan }: {baseline:ReturnType<typeof compareRepayment>;plan:ReturnType<typeof compareRepayment>}) {
+  if (!baseline.months.length) return null;
+  const months = Math.max(12, ...baseline.states.map((s) => s.paidOff == null ? 0 : s.paidOff-baseline.months[0].key+1));
+  const max=Math.max(1, ...baseline.months.map((row) => row.balance), ...plan.months.map((row) => row.balance));
+  const path=(data:typeof baseline) => data.months.slice(0,months).map((m,i) => (25+i/Math.max(1,months-1)*435)+","+(125-Math.min(1,m.balance/max)*106)).join(" ");
+  return <><svg className="salesChart" viewBox="0 0 490 150" role="img" aria-label="通常と繰り上げ返済の残債推移">
+    <line x1="25" x2="460" y1="125" y2="125" stroke="#aab2bc"/>
+    <polyline points={path(baseline)} fill="none" stroke="#465b77" strokeWidth="2" strokeDasharray="5 4"/>
+    <polyline points={path(plan)} fill="none" stroke="#9f732e" strokeWidth="2"/>
+    <text x="25" y="144" fontSize="12">購入後</text><text x="460" y="144" fontSize="12" textAnchor="end">{Math.ceil(months/12)}年</text>
+  </svg><p>破線 通常返済 ／ 実線 繰り上げ後</p></>;
+}
+
+export default function SalesSimulator() {
+  const [customer,setCustomer]=useState(householdStart);
+  const [slots,setSlots]=useState(() => [emptySlot(),emptySlot(),emptySlot()]);
+  const [count,setCount]=useState(1);
+  const [entries,setEntries]=useState<SavedListing[]>([]);
+  const [managers,setManagers]=useState<ManagementCompany[]>([]);
+  const [chain,setChain]=useState(false);
+  const [share,setShare]=useState<Num>(100);
+  const [budget,setBudget]=useState<Num>(0);
+  const [taxYear,setTaxYear]=useState<Num>(null);
+  const update=(i:number, patch:Partial<Slot>)=>setSlots((old)=>old.map((slot,index)=>index===i ? {...slot,...patch} : slot));
+  const updateFields=(i:number, patch:SheetFields)=>setSlots((old)=>old.map((slot,index)=>index===i ? {...slot,fields:{...slot.fields,...patch}} : slot));
+  const shown=useMemo(() => slots.slice(0,count).map(modelPurchase), [slots,count]);
+  const taxCustomer = useMemo<TaxCustomer | null>(() => customer.salary != null && customer.social != null &&
+    (!customer.spouse || customer.spouseIncome != null) && customer.dependents.every(Number.isInteger)
+    ? {salary:customer.salary,social:customer.social,spouseIncome:customer.spouse ? customer.spouseIncome : null,spouseSenior:customer.spouseSenior,
+      dependents:customer.dependents,otherIncome:customer.otherIncome ?? 0, otherNational:customer.otherNational ?? 0,otherLocal:customer.otherLocal ?? 0}
+    : null,[customer]);
+  const cases=useMemo(() => shown.map((_,i) => {
+    const subset=shown.slice(0,i+1);
+    if (subset.some(({missing})=>missing.length)) return null;
+    const purchases=subset.map(({purchase})=>purchase);
+    const baseline=compareRepayment(purchases,"通常",0,0);
+    const reserve=taxCustomer && purchases.every((p)=>p.tax) ? conservativeTaxReserve(taxCustomer,purchases) : undefined;
+    const plan=compareRepayment(purchases,chain && i>0 ? "完済物件連鎖" : "任意",share ?? 0,0,budget ?? 0,reserve);
+    return {baseline,plan, normalTax:taxCustomer ? taxComparison(taxCustomer,purchases,baseline) : [],
+      tax:taxCustomer ? taxComparison(taxCustomer,purchases,plan) : []};
+  }),[shown,taxCustomer,chain,share,budget]);
+  const current=cases[count-1];
+  const year=current?.tax.some((item)=>item.year===taxYear) ? taxYear : current?.tax[0]?.year ?? cases.find((item)=>item?.tax.length)?.tax[0]?.year ?? null;
+  const sumAnnual=(limit:number)=>limit<=shown.length ? total(shown.slice(0,limit).map((p)=>total(p.payments))) : null;
+  const propertyField=(i:number,key:keyof SheetFields)=>{
+    const slot=slots[i];
+    return <label key={key}>{salesFieldLabels[key]}<input value={slot.fields[key] ?? ""} onChange={(e)=>updateFields(i,{[key]:e.currentTarget.value})}/></label>;
+  };
+  const startYear= new Date().getFullYear();
+  const rentTargets=shown.map(({slot,rent},i)=>{
+    const built=Number(slot.fields.builtDate?.normalize("NFKC").match(/^\d{4}/)?.[0]);
+    return {label:slotName(slot,i),rent,target:{area:slot.area,station:slot.fields.nearestStation ?? "",
+      walk:sheetNumber("walkMinutes",slot.fields.walkMinutes) ?? -1, layout:slot.fields.layout ?? "", sqm:sheetNumber("exclusiveArea",slot.fields.exclusiveArea) ?? 0,
+      age:built > 1800 && startYear >= built ? startYear-built : -1, structure:slot.fields.structure ?? ""}};
+  });
+  return <main className="salesShell">
+    <header className="salesHeader"><p>Real Estate AI Analyzer</p><h1>顧客別投資シミュレーター</h1>
+      <p>公開デモ専用。架空の顧客情報・販売図面のみ入力してください。</p>
+      <nav aria-label="試算項目">{sectionNames.map((name,i)=><a key={name} href={"#step-"+(i+1)}>{name}</a>)}</nav>
+    </header>
+    <section id="step-1"><h2>顧客情報</h2>
+      <div className="salesGrid">
+        <NumberInput label="年収（円）" value={customer.salary} change={(salary)=>setCustomer({...customer,salary})}/>
+        <NumberInput label="最初の購入時の年齢" value={customer.age} max={120} change={(age)=>setCustomer({...customer,age})}/>
+        <NumberInput label="既存借入の年間返済額（円）" value={customer.existingAnnual} change={(existingAnnual)=>setCustomer({...customer,existingAnnual})}/>
+      </div>
+      <p>既存借入がない場合は年間返済額に0円を入力してください。</p>
+    </section>
+    <section id="step-2"><h2>物件情報・販売図面</h2>
+      <SalesLedger entries={entries} setEntries={setEntries} managers={managers} setManagers={setManagers}/>
+      <label>購入戸数<select value={count} onChange={(e)=>setCount(Number(e.currentTarget.value))}>
+        {[1,2,3].map((n)=><option key={n} value={n}>{n}戸</option>)}</select></label>
+      {shown.map(({slot},i)=><fieldset key={i}><legend>{slotName(slot,i)}</legend>
+        <div className="salesGrid"><label>台帳から選択<select value={entries.some((entry)=>entry.id===slot.listingId) ? slot.listingId : ""} onChange={(e)=>{
+          const saved=entries.find((entry)=>entry.id===e.currentTarget.value);
+          if (saved) {
+            const price=sheetNumber("salePrice",saved.fields.salePrice), portion=sheetNumber("buildingShare",saved.fields.buildingShare);
+            update(i,{...emptySlot(), fields:{...saved.fields},listingId:saved.id,managerId:saved.managerId,
+              building:price!=null && portion!=null && portion<=100 ? price*portion/100 : null});
+          }
+          else update(i,{listingId:""});
+        }}><option value="">手入力</option>{entries.filter((entry)=>!shown.some((other,j)=>j!==i && other.slot.listingId===entry.id))
+          .map((entry)=><option key={entry.id} value={entry.id}>{listingLabel(entry)}</option>)}</select></label>
+          {(["propertyName","room","salePrice","currentRent","managementFee","repairReserve","propertyTax"] as const).map((key)=>propertyField(i,key))}
+          <label>購入年月<input type="month" value={slot.start} onChange={(e)=>update(i,{start:e.currentTarget.value})}/></label>
+          <NumberInput label="購入諸費用（円）" value={slot.costs} change={(costs)=>update(i,{costs})}/>
+        </div>
+        <details><summary>物件詳細・家賃の比較条件</summary><div className="salesGrid">
+          {(["address","nearestStation","walkMinutes","layout","exclusiveArea","builtDate","structure"] as const).map((key)=>propertyField(i,key))}
+          <label>比較エリア（市区町村）<input value={slot.area} onChange={(e)=>update(i,{area:e.currentTarget.value})}/></label>
+          <label>管理会社<select value={managers.some((manager)=>manager.id===slot.managerId) ? slot.managerId : ""} onChange={(e)=>update(i,{managerId:e.currentTarget.value})}>
+            <option value="">未選択</option>{managers.map((manager)=><option key={manager.id} value={manager.id}>{manager.name}</option>)}</select></label>
+        </div>{slot.fields.managementCompany && <p>販売図面の管理会社候補 {slot.fields.managementCompany}</p>}</details>
+      </fieldset>)}
+    </section>
+    <section id="step-3"><h2>金融機関・返済比率</h2>
+      <p>評価額から融資案を計算します。実際の融資額を入力するとその金額を使い、上限を入力した場合は上限を適用します。金利・期間の初期設定はありません。</p>
+      {shown.map(({slot,plan,funding,payments},i)=><fieldset key={i}><legend>{slotName(slot,i)}</legend>
+        <div className="salesGrid"><label>金融機関<select aria-label="金融機関" value={slot.plan} onChange={(e)=>update(i,{plan:Number(e.currentTarget.value),evaluation:null,main:emptySalesLoan,secondary:emptySalesLoan,extras:[]})}>
+          {financingPlans.map(([label],index)=><option key={label} value={index}>{label}</option>)}</select></label>
+          <NumberInput label={plan[1]+"評価額（円）"} value={slot.evaluation} change={(evaluation)=>update(i,{evaluation})}/>
+        </div>
+        <LoanInputs label={plan[1]+"の主融資"} data={slot.main} change={(patch)=>update(i,{main:{...slot.main,...patch}})}/>
+        {plan[2] && <LoanInputs label={plan[2]+"の補完融資"} data={slot.secondary} change={(patch)=>update(i,{secondary:{...slot.secondary,...patch}})}/>}
+        {funding && <p>主融資 {yen(funding.mainLoan)} ／ 補完融資の必要額 {yen(funding.secondaryExpected)}・適用額 {yen(funding.secondaryLoan)}
+          ／ 物件価格分の自己資金 {yen(funding.purchaseEquity)} ／ 諸費用込みの必要自己資金 <strong>{yen(funding.equity)}</strong> ／ 上限による追加不足 {yen(funding.capShortfall)}</p>}
+        {funding?.invalid && <p role="alert">融資額合計を物件価格以下にしてください。諸費用は別計算です。</p>}
+        <p>初年度返済 主融資 {yen(payments[0])} ／ 補完融資 {yen(payments.length>1 ? payments[1] : 0)}</p>
+      </fieldset>)}
+      <div className="salesGrid">{[0,1,2,3].map((n)=>{
+        const amount=n ? sumAnnual(n) : 0;
+        return <p key={n}>{n ? n+"戸購入後" : "購入前"} <strong>{percent(amount == null ? null : repaymentRatio(customer.salary, customer.existingAnnual, amount))}</strong></p>;
+      })}</div>
+      <p>年収に対する既存返済と各融資の初年度返済の合計です。金融機関独自の算定・審査条件は各社へ確認してください。</p>
+    </section>
+    <section id="step-4"><h2>購入後の収支</h2>
+      <p>各物件の取得後12か月の通常返済ベース。月間は年額の12分の1で、税引後は最初の比較暦年の概算です。</p>
+      {shown.filter((row)=>row.missing.length).map((row,i)=><p key={i}>{row.purchase.name} の未入力・要確認 {row.missing.join("、")}</p>)}
+      <div className="salesTable"><table><thead><tr><th>項目</th>{shown.map((p,i)=><th key={i}>{p.purchase.name}</th>)}<th>合計</th></tr></thead>
+        <tbody>{(["月額賃料","月額管理費","月額修繕積立金","年額固定資産税","主融資月返済","補完融資月返済","月間収支","年間収支","税引後収支（比較暦年）"] as const).map((label,index)=>{
+          const values=shown.map((row,i)=>{
+            const payment=total(row.payments);
+            const tax=cases[i]?.normalTax.find((item)=>item.year===year)?.cashAfterTax ?? null;
+            const previous=i===0 ? 0 : cases[i-1]?.normalTax.find((item)=>item.year===year)?.cashAfterTax ?? null;
+            const net=row.rent != null && row.expenses != null && payment != null ? row.rent*12-row.expenses-payment : null;
+            return [row.rent,row.management,row.reserve,row.fixed,row.payments[0]==null ? null : row.payments[0]/12,
+              row.payments.length < 2 ? 0 : row.payments[1]==null ? null : row.payments[1]/12,net==null ? null : net/12,net,
+              tax != null && previous != null ? tax-previous : null][index];
+          });
+          return <tr key={label}><th>{label}</th>{values.map((v,i)=><td key={i}>{yen(v)}</td>)}<td>{yen(total(values))}</td></tr>;
+        })}</tbody></table></div>
+      <p>物件別の税引後収支は、購入順に1戸追加したときの世帯合算試算の増減です。</p>
+    </section>
+    <section id="step-5"><h2>繰り上げ返済</h2>
+      <label><input type="checkbox" disabled={count<2} checked={chain && count>1} onChange={(e)=>setChain(e.currentTarget.checked)}/>完済物件の余剰CFを残りの物件に充当</label>
+      <div className="salesGrid">{count>1 && chain && <NumberInput label="充当割合（%）" value={share} max={100} change={setShare}/>}
+        <NumberInput label="追加自己資金の上限（円）" value={budget} change={setBudget}/></div>
+      {shown.map(({slot,plan},i)=><details key={i}><summary>{slotName(slot,i)}の繰り上げ返済予定</summary>
+        <p>各年の購入応当月に期間短縮型で返済します。</p>
+        {slot.extras.map((entry,index)=><fieldset key={entry.id}><legend>予定 {index+1}</legend><div className="salesGrid">
+          <NumberInput label="何年目" value={entry.year} max={50} change={(year)=>update(i,{extras:slot.extras.map((e)=>e.id===entry.id ? {...e,year} : e)})}/>
+          <NumberInput label="繰り上げ返済額（円）" value={entry.amount} change={(amount)=>update(i,{extras:slot.extras.map((e)=>e.id===entry.id ? {...e,amount} : e)})}/>
+          <label>返済する融資<select value={entry.loan} onChange={(e)=>update(i,{extras:slot.extras.map((item)=>item.id===entry.id ? {...item,loan:Number(e.currentTarget.value)} : item)})}>
+            <option value={0}>主融資</option>{plan[2] && <option value={1}>{plan[2]}</option>}</select></label>
+          <button type="button" onClick={()=>update(i,{extras:slot.extras.filter((e)=>e.id!==entry.id)})}>予定を削除</button>
+        </div></fieldset>)}
+        <button type="button" onClick={()=>update(i,{extras:[...slot.extras,{id:crypto.randomUUID(),year:null,amount:null,loan:0}]})}>返済予定を追加</button>
+      </details>)}
+      {current ? <><div className="salesTable"><table><thead><tr>{["物件","通常の完済年月","繰り上げ後の完済年月","完済時年齢","短縮期間","削減利息"].map((v)=><th key={v}>{v}</th>)}</tr></thead>
+        <tbody>{current.plan.states.map((p,i)=>{
+          const original=current.baseline.states[i].paidOff, finish=p.paidOff;
+          return <tr key={i}><th>{p.purchase.name}</th><td>{original==null ? "借入なし" : monthLabel(original)}</td><td>{finish==null ? "借入なし" : monthLabel(finish)}</td>
+            <td>{finish==null || customer.age==null ? "—" : (customer.age+(finish-current.plan.months[0].key)/12).toFixed(1)+"歳"}</td>
+            <td>{original==null || finish==null ? "—" : (original-finish)+"か月"}</td><td>{yen(current.baseline.states[i].interest-p.interest)}</td></tr>;
+        })}</tbody></table></div>
+        <LoanBalance baseline={current.baseline} plan={current.plan}/>
+        <p>{current.tax.length ? "概算の税確保額を控除して充当します。" : "税務条件が未確定のため、税引前の余剰CFで試算しています。"} 返済予定額は当月の余剰と追加自己資金の範囲で適用します。</p>
+      </> : <p>物件・融資条件を確認すると返済比較を表示します。</p>}
+    </section>
+    <section id="step-6"><h2>家賃相場</h2><SalesRent targets={rentTargets}/></section>
+    <section id="step-7"><h2>節税</h2>
+      <p>令和8年分所得税・令和9年度住民税所得割の条件を使った概算です。将来の税制、均等割、個別の税額控除、納税時期は反映していません。</p>
+      <details><summary>顧客の税務条件</summary><div className="salesGrid">
+        <NumberInput label="年間社会保険料（円）" value={customer.social} change={(social)=>setCustomer({...customer,social})}/>
+        <label><input type="checkbox" checked={customer.spouse} onChange={(e)=>setCustomer({...customer,spouse:e.currentTarget.checked})}/>配偶者あり</label>
+        {customer.spouse && <><NumberInput label="配偶者の合計所得（円）" value={customer.spouseIncome} change={(spouseIncome)=>setCustomer({...customer,spouseIncome})}/>
+          <label><input type="checkbox" checked={customer.spouseSenior} onChange={(e)=>setCustomer({...customer,spouseSenior:e.currentTarget.checked})}/>配偶者が70歳以上</label></>}
+        {["16〜18歳・23〜69歳","19〜22歳","70歳以上・同居老親等以外","70歳以上・同居老親等"].map((label,i)=>
+          <NumberInput key={label} label={"控除対象扶養 "+label} value={customer.dependents[i]} change={(n)=>setCustomer({...customer,dependents:customer.dependents.map((x,j)=>j===i ? n ?? 0 : x) as TaxCustomer["dependents"]})}/>)}
+        {([["otherIncome","その他所得（円）"],["otherNational","所得税のその他所得控除（円）"],["otherLocal","住民税のその他所得控除（円）"]] as const).map(([key,label])=>
+          <NumberInput key={key} label={label} value={customer[key]} change={(n)=>setCustomer({...customer,[key]:n})}/>)}
+      </div><p>扶養は控除適用を確認した人数だけを入力し、その他所得・控除の空欄は0円として扱います。</p></details>
+      {shown.map(({slot},i)=><details key={i}><summary>{slotName(slot,i)}の税務条件</summary><div className="salesGrid">
+        {([["building","建物取得価額（円）"],["life","確認した耐用年数"],["necessary","年間必要経費（利息・償却を除く）"],["landInterest","土地取得借入利息の割合（%）"]] as const).map(([key,label])=>
+          <NumberInput key={key} label={label} value={slot[key]} max={key==="landInterest"?100:undefined} change={(n)=>update(i,{[key]:n})}/>)}
+      </div></details>)}
+      {current?.tax.length ? <label>比較暦年<select value={year ?? ""} onChange={(e)=>setTaxYear(Number(e.currentTarget.value))}>
+        {current.tax.map(({year})=><option key={year} value={year}>{year}年</option>)}</select></label> : <p>年収・社会保険料と、各物件の税務条件を入力すると算定します。</p>}
+      <div className="salesTable"><table><thead><tr>{["戸数","購入前税額","購入後税額","年間税負担増減","累積税負担増減","減価償却終了後の税額","税引後収支"].map((v)=><th key={v}>{v}</th>)}</tr></thead>
+        <tbody>{[1,2,3].map((n)=>{
+          const years=cases[n-1]?.tax ?? [];
+          const row=years.find((item)=>item.year===year);
+          const lastDep=years.findLastIndex((item)=>item.depreciation>0);
+          const after=lastDep>=0 ? years[lastDep+1] : null;
+          return <tr key={n}><th>{n}戸</th>{[row?.before.total,row?.after.total,row?.delta,row?.cumulative,after?.after.total,row?.cashAfterTax]
+            .map((v,i)=><td key={i}>{yen(v)}</td>)}</tr>;
+        })}</tbody></table></div>
+      <p>年間・累積の負担増減はマイナスが税負担減です。税額表には繰り上げ後の利息を反映します。</p>
+    </section>
+  </main>;
+}

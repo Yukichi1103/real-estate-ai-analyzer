@@ -2,6 +2,7 @@ import { emptyProperty } from "./property-document";
 
 const aliases = {
   propertyName: "物件名|建物名|マンション名|名称",
+  room: "部屋番号|住戸番号|号室",
   address: "所在地|住所",
   nearestStation: "最寄り?駅|交通",
   walkMinutes: "駅徒歩|徒歩",
@@ -9,6 +10,7 @@ const aliases = {
   currentRent: "現況賃料|現在賃料|月額賃料|賃料",
   askingRent: "募集賃料|想定賃料",
   managementFee: "管理費",
+  managementCompany: "管理会社名|管理会社|建物管理会社",
   repairReserve: "修繕積立金",
   exclusiveArea: "専有面積|壁芯面積",
   builtDate: "築年月|建築年月|竣工年月|築年|竣工",
@@ -109,7 +111,8 @@ export function sheetFieldIssue(key: SheetKey, raw: string, year = new Date().ge
 }
 
 export function sheetIdentity(fields: SheetFields) {
-  return [fields.propertyName, fields.address].map((value) => cleanSheetValue(value ?? "").replace(/\s/g, "").toLowerCase()).join("|");
+  const room = cleanSheetValue(fields.room ?? "").replace(/(?:号室|号)$/, "");
+  return [fields.propertyName, fields.address, room].map((value) => cleanSheetValue(value ?? "").replace(/\s/g, "").toLowerCase()).join("|");
 }
 
 export function sheetPropertyRecord(fields: SheetFields) {
