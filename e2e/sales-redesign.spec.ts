@@ -1,6 +1,9 @@
 import { expect, test } from "@playwright/test";
 import { strToU8, zipSync } from "fflate";
 import { PDFDocument } from "pdf-lib";
+import { mkdir, writeFile } from "node:fs/promises";
+import { dirname } from "node:path";
+import { strFromU8, unzipSync } from "fflate";
 
 test("営業画面に指定の7項目と8融資枠だけを表示し、3戸の返済比率と収支を計算する",async ({page})=>{
   test.setTimeout(90000);
@@ -84,11 +87,11 @@ test("販売図面を部屋別に記憶し、管理会社の登録・再呼出�
   await page.getByLabel("登録済み管理会社",{exact:true}).selectOption({label:"架空管理"});
   await page.getByRole("button",{name:"照合済みの更新を保存"}).click();
   await expect(page.getByText("関連物件 架空レジデンス 102")).toBeVisible();
-  await page.getByLabel("台帳から選択").selectOption({label:"架空レジデンス 102"});
-  await expect(page.locator("#step-2 > fieldset").getByLabel("販売価格（円）")).toHaveValue("2400万円");
+  await expect(page.getByLabel("台帳から選択").nth(1).locator("option:checked")).toHaveText("架空レジデンス 102");
+  await expect(page.locator("#step-2 > fieldset").nth(1).getByLabel("販売価格（円）")).toHaveValue("2400万円");
   page.once("dialog",(dialog)=>dialog.accept());
   await page.getByRole("button",{name:"物件・原本を削除"}).click();
-  await expect(page.getByLabel("台帳から選択").locator("option")).toHaveText(["手入力","架空レジデンス 101"]);
+  await expect(page.getByLabel("台帳から選択").first().locator("option")).toHaveText(["手入力","架空レジデンス 101"]);
   await page.reload();
   await expect(page.getByLabel("台帳から選択").locator("option")).toHaveText(["手入力"]);
 });
@@ -138,4 +141,71 @@ test("PDF・JPEG・PNGはブラウザ内で原本を取り込める",async ({pag
   await expect(page.getByLabel("原本と照合し、入力した項目を承認する")).toHaveCount(3,{timeout:90000});
   await expect(page.getByRole("button",{name:/OCR.*行スコア.*2400/}).first()).toBeVisible();
   expect(external).toEqual([]);
+});
+
+test("販売図面から直接試算し、公示・地価調査とA4のPDF・Excelを出力する",async ({page,context},info)=>{
+  test.setTimeout(90000);
+  await page.goto("./");
+  const fixture=await context.newPage();
+  await fixture.setContent('<meta charset="utf-8"><div>物件名：架空テスト住戸</div><div>所在地：東京都千代田区丸の内1丁目</div><div>販売価格：2400万円</div><div>現在賃料：120000円</div><div>管理費：8000円</div><div>修繕積立金：10000円</div><div>固定資産税：24000円</div>');
+  const pdf=await fixture.pdf({format:"A4"});
+  await fixture.close();
+  await page.getByText("販売図面から購入物件を追加",{exact:true}).click();
+  await page.getByLabel("販売図面ファイル").setInputFiles({name:"analysis.pdf",mimeType:"application/pdf",buffer:pdf});
+  await page.getByLabel("原本と照合し、入力した項目を承認する").check();
+  await page.getByRole("button",{name:"承認済み物件を台帳へ登録"}).click();
+  const property=page.locator("#step-2 > fieldset");
+  await expect(property.getByLabel("販売価格（円）")).toHaveValue("2400万円");
+  await property.getByLabel("購入年月").fill("2027-01");
+  await property.getByLabel("購入諸費用（円）").fill("100000");
+  await page.getByLabel("年収（円）",{exact:true}).fill("6000000");
+  await page.getByLabel("既存借入の年間返済額（円）").fill("0");
+  await page.getByLabel("SBJ評価額（円）").fill("12000000");
+  await page.getByLabel("年利（%）").fill("0");
+  await page.getByLabel("融資期間（年）").fill("10");
+  const monthly=page.locator("#step-4").getByRole("row",{name:/月間収支/}).getByRole("cell").last();
+  await expect(monthly).toHaveText("0円");
+  await expect(page.getByText("国土数値情報 地価公示 2026年",{exact:true})).toBeVisible({timeout:45000});
+  await expect(page.getByText("国土数値情報 都道府県地価調査 2026年",{exact:true})).toBeVisible();
+  await expect(page.getByRole("img",{name:/同地点地価推移/})).toHaveCount(2);
+  const controls=page.locator(".salesPrintControls");
+  const checks=controls.getByRole("checkbox");
+  for(const check of await checks.all()) await check.uncheck();
+  await controls.getByLabel("繰り上げ返済",{exact:true}).check();
+  await controls.getByRole("button",{name:"印刷プレビュー",exact:true}).click();
+  await expect(page.getByRole("article",{name:"印刷用の分析結果"}).getByRole("table")).toHaveCount(3);
+  for(const orientation of ["portrait","landscape"]){
+    await controls.getByLabel("用紙の向き").selectOption(orientation);
+    const web=await PDFDocument.load(await page.pdf({preferCSSPageSize:true}));
+    const bounds=web.getPage(0).getSize();
+    expect(bounds.width>bounds.height).toBe(orientation==="landscape");
+    for(const format of ["PDF","Excel"]){
+      await controls.getByRole("button",{name:format+"出力",exact:true}).click();
+      const extension=format==="PDF"?"pdf":"xlsx";
+      const file=info.outputPath(orientation+"."+extension);
+      const link=controls.getByRole("link",{name:"生成したファイルを保存"});
+      await expect(link).toHaveAttribute("download","投資試算."+extension);
+      const data=await link.evaluate(async(anchor)=>{
+        const res=await fetch((anchor as HTMLAnchorElement).href);
+        return Array.from(new Uint8Array(await res.arrayBuffer()));
+      });
+      await mkdir(dirname(file),{recursive:true});
+      await writeFile(file,Buffer.from(data));
+      if(format==="PDF"){
+        const doc=await PDFDocument.load(Uint8Array.from(data));
+        const size=doc.getPage(0).getSize();
+        expect(size).toEqual(orientation==="portrait"?{width:595,height:842}:{width:842,height:595});
+      }else{
+        const zip=unzipSync(Uint8Array.from(data));
+        const book=strFromU8(zip["xl/workbook.xml"]),sheet=strFromU8(zip["xl/worksheets/sheet1.xml"]);
+        expect(book).toContain("_xlnm.Print_Titles");
+        expect(book).toContain("_xlnm.Print_Area");
+        expect(book).not.toContain("購入後収支");
+        expect(sheet).toContain('paperSize="9" orientation="'+orientation+'" fitToWidth="1"');
+      }
+    }
+  }
+  const downloadEvent=page.waitForEvent("download",{timeout:12000});
+  await controls.getByRole("link",{name:"生成したファイルを保存"}).click();
+  expect((await downloadEvent).suggestedFilename()).toBe("投資試算.xlsx");
 });

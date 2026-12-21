@@ -3,6 +3,11 @@
 import { useMemo, useState } from "react";
 import SalesLedger, { listingLabel, type ManagementCompany, type SavedListing } from "./SalesLedger";
 import SalesRent from "./SalesRent";
+import SalesLand from "./SalesLand";
+import SalesPrint from "./SalesPrint";
+import { areaFromAddress } from "@/lib/sales-market";
+import { repaymentComparison, repaymentSheet, salesSheet } from "@/lib/sales-report";
+import type { Value } from "@/lib/proposal-report";
 import { salesFieldLabels } from "./SalesSheetImport";
 import { sheetBuiltYear, sheetNumber, type SheetFields } from "@/lib/sales-sheet";
 import { emptySalesLoan, financingPlans, firstYearPayments, loanReady, repaymentRatio, salesFunding, taxComparison, type SalesLoanInput } from "@/lib/sales-finance";
@@ -12,6 +17,7 @@ import { conservativeTaxReserve, type TaxCustomer, type TaxPurchase } from "@/li
 type Num = number | null;
 type Prepayment = { id: string; year: Num; amount: Num; loan: number };
 type Slot = { fields: SheetFields; listingId: string; managerId: string; area: string; start: string; costs: Num;
+  lat?:Num; lon?:Num; future?:Num;
   plan: number; evaluation: Num; main: SalesLoanInput; secondary: SalesLoanInput;
   life: Num; building: Num; necessary: Num; landInterest: Num; extras: Prepayment[] };
 type Household = { salary: Num; age: Num; existingAnnual: Num; social: Num; spouse: boolean; spouseIncome: Num; spouseSenior: boolean;
@@ -24,6 +30,11 @@ const sectionNames = ["顧客情報","物件情報・販売図面","金融機関
 const yen = (n: Num | undefined) => n == null ? "算定不能" : Math.round(n).toLocaleString("ja-JP") + "円";
 const percent = (n: Num) => n == null ? "算定不能" : n.toFixed(2) + "%";
 const slotName = (slot: Slot, i:number) => [slot.fields.propertyName,slot.fields.room].filter(Boolean).join(" ") || "物件 " + (i+1);
+function fromListing(saved:SavedListing):Slot {
+  const price=sheetNumber("salePrice",saved.fields.salePrice), portion=sheetNumber("buildingShare",saved.fields.buildingShare);
+  return { ...emptySlot(), fields:{...saved.fields},listingId:saved.id,managerId:saved.managerId,
+    area:areaFromAddress(saved.fields.address ?? ""), building:price!=null && portion!=null && portion<=100 ? price*portion/100 : null };
+}
 const total = (values: Num[]) => values.every((n) => n != null) ? values.reduce<number>((sum,n) => sum+n!,0) : null;
 const eligibleDate = (value: string) => /^\d{4}-(0[1-9]|1[0-2])$/.test(value);
 
@@ -54,6 +65,7 @@ function modelPurchase(slot: Slot, i: number) {
   if (plan[2]) loans.push({ loan:funding?.secondaryLoan ?? null,rate:slot.secondary.rate,years:slot.secondary.years });
   const purchase: TaxPurchase={name:slotName(slot,i),price,costs:slot.costs,annualRent:rent == null ? null : rent*12,
     annualExpenses:expenses,startMonth:slot.start,loan:funding?.total ?? null, rate:null, years:null, loans};
+  if(slot.future!=null && rent!=null) purchase.rentAssumption={grossAnnual:rent*12,change:0,vacancy:0,year35Monthly:slot.future};
   if (price != null && slot.life != null && Number.isInteger(slot.life) && slot.life > 0 && slot.life <= 60 &&
       slot.building != null && slot.building <= price && slot.necessary != null &&
       (slot.landInterest != null || funding?.total === 0)) {
@@ -96,8 +108,12 @@ export default function SalesSimulator() {
   const [share,setShare]=useState<Num>(100);
   const [budget,setBudget]=useState<Num>(0);
   const [taxYear,setTaxYear]=useState<Num>(null);
+  const [marketProperty,setMarketProperty]=useState(0);
+  const [rentReport,setRentReport]=useState<Value[][]>([]);
+  const [landReport,setLandReport]=useState<Value[][]>([]);
   const update=(i:number, patch:Partial<Slot>)=>setSlots((old)=>old.map((slot,index)=>index===i ? {...slot,...patch} : slot));
-  const updateFields=(i:number, patch:SheetFields)=>setSlots((old)=>old.map((slot,index)=>index===i ? {...slot,fields:{...slot.fields,...patch}} : slot));
+  const updateFields=(i:number, patch:SheetFields)=>setSlots((old)=>old.map((slot,index)=>index===i ?
+    {...slot,fields:{...slot.fields,...patch},future:Object.keys(patch).some(key=>["address","nearestStation","walkMinutes","layout","exclusiveArea","builtDate","structure","currentRent"].includes(key)) ? null : slot.future} : slot));
   const shown=useMemo(() => slots.slice(0,count).map(modelPurchase), [slots,count]);
   const taxCustomer = useMemo<TaxCustomer | null>(() => customer.salary != null && customer.social != null &&
     (!customer.spouse || customer.spouseIncome != null) && customer.dependents.every(Number.isInteger)
@@ -110,8 +126,10 @@ export default function SalesSimulator() {
     const purchases=subset.map(({purchase})=>purchase);
     const baseline=compareRepayment(purchases,"通常",0,0);
     const reserve=taxCustomer && purchases.every((p)=>p.tax) ? conservativeTaxReserve(taxCustomer,purchases) : undefined;
-    const plan=compareRepayment(purchases,chain && i>0 ? "完済物件連鎖" : "任意",share ?? 0,0,budget ?? 0,reserve);
-    return {baseline,plan, normalTax:taxCustomer ? taxComparison(taxCustomer,purchases,baseline) : [],
+    const manual=compareRepayment(purchases,"任意",0,0,budget ?? 0,reserve);
+    const linked=i>0 ? compareRepayment(purchases,"完済物件連鎖",share ?? 0,0,budget ?? 0,reserve) : null;
+    const plan=chain && linked ? linked : manual;
+    return {baseline,plan,manual,linked, normalTax:taxCustomer ? taxComparison(taxCustomer,purchases,baseline) : [],
       tax:taxCustomer ? taxComparison(taxCustomer,purchases,plan) : []};
   }),[shown,taxCustomer,chain,share,budget]);
   const current=cases[count-1];
@@ -122,12 +140,40 @@ export default function SalesSimulator() {
     return <label key={key}>{salesFieldLabels[key]}<input value={slot.fields[key] ?? ""} onChange={(e)=>updateFields(i,{[key]:e.currentTarget.value})}/></label>;
   };
   const startYear= new Date().getFullYear();
-  const rentTargets=shown.map(({slot,rent},i)=>{
+  const rentTargets=useMemo(()=>shown.map(({slot,rent},i)=>{
     const built=sheetBuiltYear(slot.fields.builtDate, startYear);
-    return {label:slotName(slot,i),rent,target:{area:slot.area,station:slot.fields.nearestStation ?? "",
+    const coordinates=slot.lat!=null&&slot.lon!=null ? {lat:slot.lat,lon:slot.lon} : undefined;
+    return {label:slotName(slot,i),rent,future:slot.future,target:{area:slot.area || areaFromAddress(slot.fields.address ?? ""),coordinates,station:slot.fields.nearestStation ?? "",
       walk:sheetNumber("walkMinutes",slot.fields.walkMinutes) ?? -1, layout:slot.fields.layout ?? "", sqm:sheetNumber("exclusiveArea",slot.fields.exclusiveArea) ?? 0,
       age:built == null ? -1 : startYear-built, structure:slot.fields.structure ?? ""}};
-  });
+  }),[shown,startYear]);
+  const marketIndex=shown[marketProperty] ? marketProperty : 0;
+  const activeMarket=shown[marketIndex].slot;
+  const repaymentSummary=current ? repaymentComparison([{label:"通常返済",result:current.baseline},{label:"任意繰り上げ",result:current.manual},
+    ...(current.linked ? [{label:"連鎖繰り上げ",result:current.linked}] : [])],current.baseline,customer.age) : null;
+  const printSheets=[
+    salesSheet("購入後収支",["物件","価格（円）","自己資金（円）","月額賃料","年経費","年返済","月収支","年収支"],
+      [...shown.map(r=>{
+        const p=total(r.payments);
+        const cf=r.rent!=null && r.expenses!=null && p!=null ? r.rent*12-r.expenses-p : null;
+        return [r.purchase.name,r.price,r.funding?.equity ?? null,r.rent,r.expenses,p,cf==null?null:cf/12,cf];
+      }),...current?.plan.months.filter((_,i)=>i===0 || i===419 || i===420).map(m=>["将来試算 "+monthLabel(m.key),null,null,m.rent,m.expenses,m.payment,m.netOperations-m.payment]) ?? []]),
+    salesSheet("融資と返済比率",["対象","主融資額","補完融資額","初年度返済","返済比率（%）"],[
+      ...shown.map(r=>[r.purchase.name+" "+r.plan[0],r.funding?.mainLoan ?? null,r.funding?.secondaryLoan ?? null,total(r.payments)]),
+      ...[0,1,2,3].map(n=>{const payment=n===0 ? 0 : sumAnnual(n);return [n ? n+"戸購入後" : "購入前",null,null,payment,payment==null?null:repaymentRatio(customer.salary,customer.existingAnnual,payment)];})]),
+    salesSheet("節税",["条件","購入前","購入後","負担増減","累積増減","償却終了後税額","税引後収支"],
+      [1,2,3].map(n=>{const ys=cases[n-1]?.tax ?? [];const row=ys.find(v=>v.year===year);const last=ys.findLastIndex(v=>v.depreciation>0);
+        return [n+"戸・"+(year ?? "暦年未確定"),row?.before.total ?? null,row?.after.total ?? null,row?.delta ?? null,row?.cumulative ?? null,
+          last>=0 ? ys[last+1]?.after.total ?? null : null,row?.cashAfterTax ?? null];})),
+    salesSheet("家賃相場",["区分・物件","現況・賃料","平均・面積","中央値・場所","最低・駅","最高・間取り","㎡単価・築年","件数・構造","期間・出典","出典"],rentReport),
+    salesSheet("周辺地価",["地点・出典","㎡単価","坪単価","前年比","5年前比","10年前比","20年前比","30年前比"],landReport),
+    ...(current ? [
+      repaymentSummary!,
+      repaymentSheet("通常返済",current.baseline,current.baseline,customer.age),
+      repaymentSheet("繰り上げ返済",current.manual,current.baseline,customer.age),
+      ...(current.linked ? [repaymentSheet("連鎖繰り上げ返済",current.linked,current.baseline,customer.age)] : []),
+    ] : []),
+  ];
   return <main className="salesShell">
     <header className="salesHeader"><p>Real Estate AI Analyzer</p><h1>顧客別投資シミュレーター</h1>
       <p>公開デモ専用。架空の顧客情報・販売図面のみ入力してください。</p>
@@ -142,17 +188,20 @@ export default function SalesSimulator() {
       <p>既存借入がない場合は年間返済額に0円を入力してください。</p>
     </section>
     <section id="step-2"><h2>物件情報・販売図面</h2>
-      <SalesLedger entries={entries} setEntries={setEntries} managers={managers} setManagers={setManagers}/>
+      <SalesLedger entries={entries} setEntries={setEntries} managers={managers} setManagers={setManagers} onRegistered={added=>{
+        const free=slots.flatMap((slot,i)=>!slot.listingId && !Object.values(slot.fields).some(Boolean) && !slot.start && slot.costs==null &&
+          slot.evaluation==null && slot.main.amount==null && slot.main.rate==null && slot.main.years==null &&
+          slot.secondary.amount==null && slot.secondary.rate==null && slot.secondary.years==null ? [i] : []);
+        const accepted=free.slice(0,added.length);
+        setSlots(old=>old.map((slot,i)=>accepted.includes(i)?fromListing(added[accepted.indexOf(i)]):slot));
+        if(accepted.length) setCount(Math.max(count,accepted.at(-1)!+1));
+      }}/>
       <label>購入戸数<select value={count} onChange={(e)=>setCount(Number(e.currentTarget.value))}>
         {[1,2,3].map((n)=><option key={n} value={n}>{n}戸</option>)}</select></label>
       {shown.map(({slot},i)=><fieldset key={i}><legend>{slotName(slot,i)}</legend>
         <div className="salesGrid"><label>台帳から選択<select value={entries.some((entry)=>entry.id===slot.listingId) ? slot.listingId : ""} onChange={(e)=>{
           const saved=entries.find((entry)=>entry.id===e.currentTarget.value);
-          if (saved) {
-            const price=sheetNumber("salePrice",saved.fields.salePrice), portion=sheetNumber("buildingShare",saved.fields.buildingShare);
-            update(i,{...emptySlot(), fields:{...saved.fields},listingId:saved.id,managerId:saved.managerId,
-              building:price!=null && portion!=null && portion<=100 ? price*portion/100 : null});
-          }
+          if (saved) update(i,fromListing(saved));
           else update(i,{listingId:""});
         }}><option value="">手入力</option>{entries.filter((entry)=>!shown.some((other,j)=>j!==i && other.slot.listingId===entry.id))
           .map((entry)=><option key={entry.id} value={entry.id}>{listingLabel(entry)}</option>)}</select></label>
@@ -162,7 +211,9 @@ export default function SalesSimulator() {
         </div>
         <details><summary>物件詳細・家賃の比較条件</summary><div className="salesGrid">
           {(["address","nearestStation","walkMinutes","layout","exclusiveArea","builtDate","structure"] as const).map((key)=>propertyField(i,key))}
-          <label>比較エリア（市区町村）<input value={slot.area} onChange={(e)=>update(i,{area:e.currentTarget.value})}/></label>
+          <label>比較エリア（市区町村）<input value={slot.area} onChange={(e)=>update(i,{area:e.currentTarget.value,future:null})}/></label>
+          <label>確認済みの緯度（任意）<input type="number" step="any" min="-90" max="90" value={slot.lat ?? ""} onChange={e=>{const n=e.currentTarget.valueAsNumber;update(i,{lat:Number.isFinite(n)&&Math.abs(n)<=90?n:null});}}/></label>
+          <label>確認済みの経度（任意）<input type="number" step="any" min="-180" max="180" value={slot.lon ?? ""} onChange={e=>{const n=e.currentTarget.valueAsNumber;update(i,{lon:Number.isFinite(n)&&Math.abs(n)<=180?n:null});}}/></label>
           <label>管理会社<select value={managers.some((manager)=>manager.id===slot.managerId) ? slot.managerId : ""} onChange={(e)=>update(i,{managerId:e.currentTarget.value})}>
             <option value="">未選択</option>{managers.map((manager)=><option key={manager.id} value={manager.id}>{manager.name}</option>)}</select></label>
         </div>{slot.fields.managementCompany && <p>販売図面の管理会社候補 {slot.fields.managementCompany}</p>}</details>
@@ -205,6 +256,7 @@ export default function SalesSimulator() {
           return <tr key={label}><th>{label}</th>{values.map((v,i)=><td key={i}>{yen(v)}</td>)}<td>{yen(total(values))}</td></tr>;
         })}</tbody></table></div>
       <p>物件別の税引後収支は、購入順に1戸追加したときの世帯合算試算の増減です。</p>
+      {current?.plan.months[420] && <p>購入開始から35年経過後の月間試算　賃料 {yen(current.plan.months[420].rent)} ／ 税引前の通常返済控除後 {yen(current.plan.months[420].netOperations-current.plan.months[420].payment)}。</p>}
     </section>
     <section id="step-5"><h2>繰り上げ返済</h2>
       <label><input type="checkbox" disabled={count<2} checked={chain && count>1} onChange={(e)=>setChain(e.currentTarget.checked)}/>完済物件の余剰CFを残りの物件に充当</label>
@@ -229,10 +281,17 @@ export default function SalesSimulator() {
             <td>{original==null || finish==null ? "—" : (original-finish)+"か月"}</td><td>{yen(current.baseline.states[i].interest-p.interest)}</td></tr>;
         })}</tbody></table></div>
         <LoanBalance baseline={current.baseline} plan={current.plan}/>
+        {repaymentSummary && <div className="salesTable"><table><thead><tr>{repaymentSummary.rows[0].map((cell,i)=><th key={i}>{cell.value}</th>)}</tr></thead><tbody>
+          {repaymentSummary.rows.slice(1).map((row,i)=><tr key={i}>{row.map((cell,j)=><td key={j}>{cell.value==null?"—":j===4?yen(Number(cell.value)):
+            typeof cell.value==="number"?cell.value.toLocaleString("ja-JP",{maximumFractionDigits:2}):cell.value}</td>)}</tr>)}
+        </tbody></table></div>}
         <p>{current.tax.length ? "概算の税確保額を控除して充当します。" : "税務条件が未確定のため、税引前の余剰CFで試算しています。"} 返済予定額は当月の余剰と追加自己資金の範囲で適用します。</p>
       </> : <p>物件・融資条件を確認すると返済比較を表示します。</p>}
     </section>
-    <section id="step-6"><h2>家賃相場</h2><SalesRent targets={rentTargets}/></section>
+    <section id="step-6"><h2>家賃相場</h2>
+      <SalesRent targets={rentTargets} selected={marketIndex} setSelected={setMarketProperty} onFuture={future=>update(marketIndex,{future})} onReport={setRentReport}/>
+      <SalesLand address={activeMarket.fields.address ?? ""} coordinates={rentTargets[marketIndex].target.coordinates} onReport={setLandReport}/>
+    </section>
     <section id="step-7"><h2>節税</h2>
       <p>令和8年分所得税・令和9年度住民税所得割の条件を使った概算です。将来の税制、均等割、個別の税額控除、納税時期は反映していません。</p>
       <details><summary>顧客の税務条件</summary><div className="salesGrid">
@@ -261,6 +320,7 @@ export default function SalesSimulator() {
             .map((v,i)=><td key={i}>{yen(v)}</td>)}</tr>;
         })}</tbody></table></div>
       <p>年間・累積の負担増減はマイナスが税負担減です。税額表には繰り上げ後の利息を反映します。</p>
+      <SalesPrint sheets={printSheets}/>
     </section>
   </main>;
 }

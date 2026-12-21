@@ -1,0 +1,68 @@
+"use client";
+
+import { useEffect, useState, type ReactNode } from "react";
+import { createCustomerPdf, displayReportValue } from "@/lib/proposal-pdf";
+import { createProposalWorkbook } from "@/lib/investment-xlsx";
+import { splitPrintSheets } from "@/lib/sales-report";
+import type { ReportSheet } from "@/lib/proposal-report";
+
+export default function SalesPrint({ sheets }: {sheets:ReportSheet[]}) {
+  const [orientation,setOrientation]=useState<"portrait"|"landscape">("portrait");
+  const [omitted,setOmitted]=useState<string[]>([]);
+  const [preview,setPreview]=useState(false);
+  const [busy,setBusy]=useState(false);
+  const [message,setMessage]=useState("");
+  const [ready,setReady]=useState<{url:string;name:string}|null>(null);
+  useEffect(()=>()=>{if(ready)URL.revokeObjectURL(ready.url);},[ready]);
+  const chosen=sheets.filter(sheet=>!omitted.includes(sheet.title));
+  const printable=splitPrintSheets(chosen,orientation);
+  async function download(format:"pdf"|"xlsx") {
+    setBusy(true);setMessage("");
+    try {
+      const opts={type:format==="pdf"?"application/pdf":"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"};
+      const bytes=format==="pdf" ? await createCustomerPdf(printable,orientation) : createProposalWorkbook(chosen,orientation);
+      const url=URL.createObjectURL(new Blob([new Uint8Array(bytes).buffer],opts));
+      setReady({url,name:"投資試算."+format});
+    } catch {setMessage("帳票の出力に失敗しました。");}
+    finally {setBusy(false);}
+  }
+  function webPrint(){
+    setPreview(true);
+    requestAnimationFrame(()=>requestAnimationFrame(()=>window.print()));
+  }
+  return <div className="salesPrinting">
+    <h2>分析結果の印刷・出力</h2>
+    <div className="salesPrintControls">
+      <label>用紙の向き<select aria-label="用紙の向き" value={orientation} onChange={e=>setOrientation(e.currentTarget.value as typeof orientation)}>
+        <option value="portrait">A4縦</option><option value="landscape">A4横</option></select></label>
+      <fieldset><legend>印刷・出力する範囲</legend><div className="salesGrid">{sheets.map(sheet=>
+        <label key={sheet.title}><input type="checkbox" checked={!omitted.includes(sheet.title)} onChange={e=>setOmitted(e.currentTarget.checked ? omitted.filter(name=>name!==sheet.title) : [...omitted,sheet.title])}/>{sheet.title}</label>)}</div></fieldset>
+      <div className="salesActions">
+        <button type="button" disabled={!chosen.length} onClick={()=>setPreview(!preview)}>{preview?"プレビューを閉じる":"印刷プレビュー"}</button>
+        <button type="button" disabled={!chosen.length} onClick={webPrint}>Webを印刷</button>
+        <button type="button" disabled={!chosen.length||busy} onClick={()=>void download("pdf")}>PDF出力</button>
+        <button type="button" disabled={!chosen.length||busy} onClick={()=>void download("xlsx")}>Excel出力</button>
+      </div>
+      {message && <p role="status">{message}</p>}
+      {ready && <p><a href={ready.url} download={ready.name}>生成したファイルを保存</a></p>}
+    </div>
+    {preview && <article className="salesPrintReport" aria-label="印刷用の分析結果">
+      <style>{`@page { size: A4 ${orientation}; margin: 13mm 10mm 15mm; @bottom-center { content: counter(page) " / " counter(pages); } }`}</style>
+      {printable.map(sheet=><div key={sheet.title} className="salesPrintSheet">
+        <h3>{sheet.title}</h3>
+        <div className="salesTable"><table><thead><tr>{sheet.rows[0].map((cell,i)=><th key={i}>{displayReportValue(cell.value)}</th>)}</tr></thead><tbody>
+          {sheet.rows.slice(1).map((row,i)=><tr key={i}>{row.map((cell,j)=><td key={j}>{displayReportValue(cell.value)}</td>)}</tr>)}
+        </tbody></table></div>
+        {sheet.chart && <div className="salesPrintGraph"><PrintChart chart={sheet.chart}/></div>}
+      </div>)}
+    </article>}
+  </div>;
+}
+
+function PrintChart({chart}:{chart:NonNullable<ReportSheet["chart"]>}):ReactNode {
+  const max=Math.max(1,...chart.series.flatMap(series=>series.values));
+  return <><svg className="salesChart" viewBox="0 0 500 150" role="img" aria-label={chart.label}>
+    {chart.series.map((series,i)=><polyline key={series.label} fill="none" stroke={["#294166","#967343","#17745b"][i%3]}
+      strokeDasharray={i===0?"4 3":undefined} strokeWidth="2" points={series.values.map((n,j)=>(20+j/Math.max(1,series.values.length-1)*455)+","+(135-n/max*115)).join(" ")}/>)}
+  </svg><p>{chart.label} ／ {chart.series.map(s=>s.label).join("、")}</p></>;
+}

@@ -3,7 +3,7 @@ import type { ReportSheet, Value } from "./proposal-report";
 export const displayReportValue = (value: Value) => value == null ? "未確認"
   : typeof value === "number" ? value.toLocaleString("ja-JP", { maximumFractionDigits: 2 }) : value;
 
-export async function createCustomerPdf(sheets: ReportSheet[]) {
+export async function createCustomerPdf(sheets: ReportSheet[], orientation?: "portrait" | "landscape") {
   const { PDFDocument } = await import("pdf-lib");
   await document.fonts.ready;
   const pdf = await PDFDocument.create();
@@ -13,7 +13,7 @@ export async function createCustomerPdf(sheets: ReportSheet[]) {
     const options = sheets.find((sheet) => sheet.title === title)!;
     if (options.pdfRows === 0 || (options.pdfRows == null && (title === "月次収支" || title === "レントロール"))) continue;
     const columns = rows[0].length;
-    const landscape = columns >= 6;
+    const landscape = orientation ? orientation === "landscape" : columns >= 6;
     const width = landscape ? 842 : 595;
     const height = landscape ? 595 : 842;
     const entries = rows.slice(1, options.pdfRows == null ? undefined : options.pdfRows + 1);

@@ -18,6 +18,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "public" / "data"
 LAND_URL = "https://nlftp.mlit.go.jp/ksj/old/data/L01/L01-2026P/L01-2026P-48-01.0a.zip"
+SURVEY_URL = "https://nlftp.mlit.go.jp/ksj/old/data/L02/L02-2026P/L02-2026P-48-01.0a.zip"
 BOJ_URL = "https://www.stat-search.boj.or.jp/ssi/mtshtml/fm01_d_1.html"
 CPI_URL = "https://www.stat.go.jp/data/cpi/sokuhou/tsuki/index-z.htm"
 USER_AGENT = "RealEstateAIAnalyzer/0.2 (public-data updater)"
@@ -46,7 +47,7 @@ def number(value: str) -> int | None:
         return None
 
 
-def build_land_prices(raw: bytes) -> dict:
+def build_land_prices(raw: bytes, year: int = 2026, survey: bool = False) -> dict:
     with zipfile.ZipFile(io.BytesIO(raw)) as archive:
         name = next(name for name in archive.namelist() if name.lower().endswith(".csv"))
         rows = csv.DictReader(io.TextIOWrapper(archive.open(name), encoding="cp932", newline=""))
@@ -55,25 +56,25 @@ def build_land_prices(raw: bytes) -> dict:
             area_code = row.get("行政区域コード", "")
             pref_code = int(area_code[:2]) if len(area_code) >= 2 and area_code[:2].isdigit() else 0
             history = []
-            for year in range(2016, 2027):
-                key = f"価格{'H' + str(year - 1988).zfill(2) if year < 2019 else 'R' + str(year - 2018).zfill(2)}"
+            for observed_year in range(1995, year + 1):
+                key = f"価格{'H' + str(observed_year - 1988).zfill(2) if observed_year < 2019 else 'R' + str(observed_year - 2018).zfill(2)}"
                 value = number(row.get(key, ""))
                 if value is not None:
-                    history.append([year, value])
-            current = number(row.get("価格R08", ""))
+                    history.append([observed_year, value])
+            current = number(row.get(f"価格R{year - 2018:02}", ""))
             if current is None:
                 continue
             points.append({
-                "id": f"{row.get('市区町村コード','')}-{row.get('番号用途区分','')}-{row.get('番号連番','')}",
+                "id": f"{area_code}-{row.get('番号用途区分','')}-{row.get('番号連番','')}",
                 "prefecture": PREFECTURES[pref_code - 1] if 1 <= pref_code <= 47 else "",
-                "city": row.get("標準地名", ""),
+                "city": row.get("基準地地名" if survey else "標準地名", ""),
                 "address": row.get("所在・地番", "") or row.get("住居表示", ""),
                 "pricePerSqm": current,
                 "pricePerTsubo": round(current * 3.305785),
                 "landArea": number(row.get("地積", "")),
                 "use": row.get("利用区分", "") or row.get("利用現況", ""),
                 "zoning": row.get("都市計画用途地域", "") or row.get("用途地域", ""),
-                "buildingCoverage": number(row.get("建ぺい率", "")),
+                "buildingCoverage": number(row.get("建蔽率", "")),
                 "floorAreaRatio": number(row.get("容積率", "")),
                 "station": row.get("駅名", ""),
                 "stationDistanceM": number(row.get("駅距離", "")),
@@ -81,14 +82,15 @@ def build_land_prices(raw: bytes) -> dict:
                 "lon": round(float(row["経度"]) / 3600, 6),
                 "history": history,
             })
+    label = "都道府県地価調査" if survey else "地価公示"
     return {
         "schemaVersion": 1,
-        "dataset": "国土数値情報 地価公示 2026年",
-        "asOf": "2026-01-01",
+        "dataset": f"国土数値情報 {label} {year}年",
+        "asOf": f"{year}-{'07' if survey else '01'}-01",
         "fetchedAt": datetime.now(timezone.utc).isoformat(),
-        "source": LAND_URL,
-        "attributionUrl": "https://nlftp.mlit.go.jp/ksj/gml/datalist/KsjTmplt-L01-2026.html",
-        "license": "CC BY 4.0（国土交通省「国土数値情報 地価公示データ」を加工して作成）",
+        "source": SURVEY_URL if survey else LAND_URL,
+        "attributionUrl": f"https://nlftp.mlit.go.jp/ksj/gml/datalist/KsjTmplt-{'L02' if survey else 'L01'}-{year}.html",
+        "license": f"国土交通省「国土数値情報 {label}データ」を加工して作成（CC BY 4.0）",
         "count": len(points),
         "points": points,
     }
@@ -131,6 +133,7 @@ def main() -> None:
     try:
         if os.environ.get("INDICATORS_ONLY") != "1":
             atomic_json(OUT / "land-prices.json", build_land_prices(fetch(LAND_URL)))
+            atomic_json(OUT / "land-survey.json", build_land_prices(fetch(SURVEY_URL), 2026, True))
         atomic_json(OUT / "indicators.json", build_indicators(fetch(BOJ_URL), fetch(CPI_URL)))
         log["success"] = True
     except Exception as exc:

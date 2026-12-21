@@ -13,9 +13,10 @@ const stamp = () => new Date().toISOString();
 const companyKey = (name: string) => name.normalize("NFKC").replace(/\s+/g, "").toLowerCase();
 export const listingLabel = (entry: SavedListing) => [entry.fields.propertyName, entry.fields.room].filter(Boolean).join(" ");
 
-export default function SalesLedger({ entries, setEntries, managers, setManagers }: {
+export default function SalesLedger({ entries, setEntries, managers, setManagers, onRegistered }: {
   entries: SavedListing[]; setEntries: (entries: SavedListing[]) => void;
   managers: ManagementCompany[]; setManagers: (managers: ManagementCompany[]) => void;
+  onRegistered?: (entries:SavedListing[])=>void;
 }) {
   const [query, setQuery] = useState("");
   const [selected, setSelected] = useState("");
@@ -63,6 +64,7 @@ export default function SalesLedger({ entries, setEntries, managers, setManagers
         });
         setEntries([...entries, ...added]);
         if (added[0]) select(added[0]);
+        onRegistered?.(added);
       }} />
     <details><summary>販売図面台帳</summary>
       <p>公開版の台帳と原本は開いている画面のメモリーに保持します。再読み込みすると消去されます。</p>

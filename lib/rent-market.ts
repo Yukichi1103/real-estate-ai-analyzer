@@ -6,19 +6,21 @@ export const privateRentIndex = [
 ] as const;
 export const housingRent = [[1998,49257],[2003,51064],[2008,53565],[2013,54052],[2018,55695],[2023,59656]] as const;
 
-export type RentAssumption = { grossAnnual: number; change: number; vacancy: number };
+export type RentAssumption = { grossAnnual: number; change: number; vacancy: number; year35Monthly?:number };
 export type RentScenario = "強気" | "中立" | "弱気";
 export const scenarioNames: RentScenario[] = ["強気", "中立", "弱気"];
 export const exampleChanges: Record<RentScenario, number> = { 強気: .5, 中立: 0, 弱気: -1 };
 
 export function monthlyRent(annual: number, elapsed: number, assumption?: RentAssumption) {
   if (!assumption) return annual / 12;
+  if (elapsed >= 420 && assumption.year35Monthly != null) return assumption.year35Monthly * (1 - assumption.vacancy / 100);
   return assumption.grossAnnual / 12 * (1 + assumption.change / 100) ** Math.floor(elapsed / 12) * (1 - assumption.vacancy / 100);
 }
 
 export type RentalObservation = {
   area: string; station: string; walk: number; layout: string; sqm: number; age: number; structure: string;
   month: string; rent: number; kind: "募集" | "成約"; source: string;
+  lat?:number; lon?:number;
 };
 export type RentalTarget = Pick<RentalObservation, "area" | "station" | "walk" | "layout" | "sqm" | "age" | "structure">;
 export const similarityLevels = ["同地域・同駅・同間取り・同構造、徒歩±3分、面積±15%、築年±5年",
@@ -33,7 +35,9 @@ export function parseObservations(input: string): RentalObservation[] {
     const valid = row && stringKeys.every((key) => typeof row[key] === "string" && row[key].trim()) &&
       [row.walk, row.sqm, row.age, row.rent].every((number) => typeof number === "number" && Number.isFinite(number) && number >= 0) &&
       row.sqm > 0 && row.rent > 0 && typeof row.month === "string" && /^(19\d{2}|20\d{2})-(0[1-9]|1[0-2])$/.test(row.month) &&
-      (row.kind === "募集" || row.kind === "成約");
+      (row.kind === "募集" || row.kind === "成約") &&
+      ((row.lat == null && row.lon == null) || (typeof row.lat === "number" && typeof row.lon === "number" &&
+        Math.abs(row.lat)<=90 && Math.abs(row.lon)<=180));
     if (!valid) throw new Error(`${index + 1}件目の必須属性が欠けているか、形式が無効です。`);
     return row;
   });

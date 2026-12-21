@@ -22,6 +22,22 @@
 .salesTable :is(th,td) { padding: .6rem; border-bottom: 1px solid #e1e5e9; text-align: start; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .salesTable thead { color: #fff; background: #142238; }
 .salesChart { width: min(100%, 630px); display: block; }
+.salesPrinting { margin-top: 1.5rem; border-top: 1px solid #dce0e6; padding-top: 1rem; }
+.salesPrintSheet { margin-top: 1rem; }
+.salesPrintGraph { break-inside: avoid; }
+@media print {
+  .salesShell { width: 100%; margin: 0; }
+  .salesShell > :not(#step-7), #step-7 > :not(.salesPrinting), .salesPrintControls, .salesPrinting > h2 { display: none !important; }
+  .salesShell > section, .salesPrinting { border: 0; margin: 0; padding: 0; }
+  .salesPrintSheet { break-after: page; margin: 0; }
+  .salesPrintSheet:last-child { break-after: auto; }
+  .salesPrintSheet h3 { break-after: avoid; }
+  .salesPrintSheet .salesTable { overflow: visible; }
+  .salesPrintSheet table { width: 100%; table-layout: fixed; font-size: 9pt; }
+  .salesPrintSheet thead { display: table-header-group; color: #000; background: #eee; }
+  .salesPrintSheet tr { break-inside: avoid; }
+  .salesPrintSheet :is(th,td) { white-space: normal; overflow-wrap: anywhere; padding: .25rem; }
+}
 @media(max-width: 600px) {
  .salesShell { width: calc(100% - 1rem); }
  .salesShell .focusForm { grid-template-columns: minmax(0,1fr); }
