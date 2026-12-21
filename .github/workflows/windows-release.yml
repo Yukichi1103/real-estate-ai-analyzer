@@ -3,6 +3,11 @@ on:
   push:
     tags: ['windows-v*']
   workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish the verified build to GitHub Releases
+        type: boolean
+        default: false
 permissions:
   contents: read
 jobs:
@@ -38,7 +43,9 @@ jobs:
           $dist = (New-Item -ItemType Directory -Force "dist-windows").FullName
           $portable = (New-Item -ItemType Directory -Force "windows-portable").FullName
           $target = "src-tauri/target/x86_64-pc-windows-msvc/release"
-          Copy-Item -LiteralPath "$target/real-estate-ai-analyzer.exe" -Destination (Join-Path $portable "RealEstateAIAnalyzer.exe")
+          $binary = @("$target/real-estate-ai-analyzer.exe","$target/RealEstateAIAnalyzer.exe") | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
+          if (!$binary) { throw "Executable was not generated." }
+          Copy-Item -LiteralPath $binary -Destination (Join-Path $portable "RealEstateAIAnalyzer.exe")
           Copy-Item -LiteralPath "docs/windows-release.md" -Destination (Join-Path $portable "README.md")
           Compress-Archive -Path (Join-Path $portable "*") -DestinationPath (Join-Path $dist "RealEstateAIAnalyzer-Portable.zip")
           $setup = Get-ChildItem "$target/bundle/nsis" -Filter "*-setup.exe" | Select-Object -First 1
@@ -71,10 +78,12 @@ jobs:
           path: test-results/windows-desktop/
           if-no-files-found: ignore
       - name: Publish GitHub release
-        if: github.ref_type == 'tag'
+        if: github.ref_type == 'tag' || (github.event_name == 'workflow_dispatch' && inputs.publish && github.ref_name == 'main')
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           $files = @(Get-ChildItem -LiteralPath dist-windows -File | ForEach-Object FullName)
-          gh release create $env:GITHUB_REF_NAME @files --verify-tag --title "Real Estate AI Analyzer for Windows $env:GITHUB_REF_NAME" --notes-file docs/windows-release.md
+          $version = (Get-Content src-tauri/tauri.conf.json -Raw | ConvertFrom-Json).version
+          $tag = "windows-v$version"
+          gh release create $tag @files --target $env:GITHUB_SHA --title "Real Estate AI Analyzer for Windows $tag" --notes-file docs/windows-release.md
