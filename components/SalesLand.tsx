@@ -4,11 +4,15 @@ import { useEffect, useMemo, useState } from "react";
 import { landChange, nearbyLand, type Coordinates, type LandDataset } from "@/lib/sales-market";
 import type { Value } from "@/lib/proposal-report";
 import { RentSeries } from "./SalesRent";
+import { isTauri, readDesktopLand } from "@/lib/desktop";
 
 let publicLand:Promise<(LandDataset|null)[]> | undefined;
 function loadPublicLand() {
   const prefix=process.env.NEXT_PUBLIC_BASE_PATH || "";
   publicLand ??= Promise.all(["land-prices","land-survey"].map(async (name)=>{
+    if(isTauri()) {
+      try {const cached=await readDesktopLand(name); if(cached)return cached;}catch{ /* bundled data remains available */ }
+    }
     try {const res=await fetch(prefix+"/data/"+name+".json"); return res.ok ? await res.json() as LandDataset : null;}catch{return null;}
   }));
   return publicLand;
@@ -20,6 +24,10 @@ export default function SalesLand({ address, coordinates, onReport }: {
   const [datasets,setDatasets]=useState<(LandDataset|null)[]>([]);
   const [radius,setRadius]=useState(1), [years,setYears]=useState(30);
   const [selection,setSelection]=useState<Record<string,string>>({});
+  const [desktop,setDesktop]=useState(false);
+  const [refreshing,setRefreshing]=useState(false);
+  const [status,setStatus]=useState("");
+  useEffect(()=>setDesktop(isTauri()),[]);
   useEffect(()=>{
     if (!address.trim() && !coordinates) return;
     if (datasets.length) return;
@@ -44,6 +52,16 @@ export default function SalesLand({ address, coordinates, onReport }: {
   const value=(n:number) => n.toLocaleString("ja-JP");
   return <div className="salesMarket">
     <h3>物件の周辺地価</h3>
+    {desktop && <button type="button" disabled={refreshing} onClick={async()=>{
+      setRefreshing(true);setStatus("");
+      const updated=await Promise.allSettled(["land-prices","land-survey"].map(kind=>readDesktopLand(kind,true)));
+      const initial=await loadPublicLand();
+      const current=updated.map((result,i)=>result.status==="fulfilled" ? result.value : datasets[i] ?? initial[i] ?? null);
+      publicLand=Promise.resolve(current);
+      setDatasets(current);setRefreshing(false);
+      setStatus(updated.every(r=>r.status==="fulfilled")?"地価データを端末に更新しました。":"更新できないデータは前回の保存値または同梱値を表示します。");
+    }}>{refreshing?"取得中":"公的地価データを更新"}</button>}
+    {status && <p role="status">{status}</p>}
     <p>{address || "所在地未入力"}。{coordinates ? "確認済み物件座標からの直線距離で検索します。" : "物件座標が未確認のため、住所・同じ市区町村で照合します。検索半径は座標入力後に適用します。"}</p>
     <div className="salesGrid">
       <label>地価の検索半径（km）<input type="number" min=".1" max="30" step=".1" value={radius} onChange={e=>{const n=e.currentTarget.valueAsNumber;if(n>=.1&&n<=30)setRadius(n);}}/></label>

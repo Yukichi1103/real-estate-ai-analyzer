@@ -5,6 +5,7 @@ import { createCustomerPdf, displayReportValue } from "@/lib/proposal-pdf";
 import { createProposalWorkbook } from "@/lib/investment-xlsx";
 import { splitPrintSheets } from "@/lib/sales-report";
 import type { ReportSheet } from "@/lib/proposal-report";
+import { isTauri, printDesktopPage, saveDesktopFile } from "@/lib/desktop";
 
 export default function SalesPrint({ sheets }: {sheets:ReportSheet[]}) {
   const [orientation,setOrientation]=useState<"portrait"|"landscape">("portrait");
@@ -13,6 +14,8 @@ export default function SalesPrint({ sheets }: {sheets:ReportSheet[]}) {
   const [busy,setBusy]=useState(false);
   const [message,setMessage]=useState("");
   const [ready,setReady]=useState<{url:string;name:string}|null>(null);
+  const [desktop,setDesktop]=useState(false);
+  useEffect(()=>setDesktop(isTauri()),[]);
   useEffect(()=>()=>{if(ready)URL.revokeObjectURL(ready.url);},[ready]);
   const chosen=sheets.filter(sheet=>!omitted.includes(sheet.title));
   const printable=splitPrintSheets(chosen,orientation);
@@ -28,7 +31,20 @@ export default function SalesPrint({ sheets }: {sheets:ReportSheet[]}) {
   }
   function webPrint(){
     setPreview(true);
-    requestAnimationFrame(()=>requestAnimationFrame(()=>window.print()));
+    requestAnimationFrame(()=>requestAnimationFrame(()=>{
+      if(desktop) void printDesktopPage().catch(()=>setMessage("Windowsの印刷画面を開けませんでした。"));
+      else window.print();
+    }));
+  }
+  async function nativeSave() {
+    if(!ready || !window.confirm("架空情報だけを含む帳票をWindows端末に保存しますか？")) return;
+    setBusy(true);setMessage("");
+    try {
+      const bytes=new Uint8Array(await (await fetch(ready.url)).arrayBuffer());
+      const saved=await saveDesktopFile(ready.name.endsWith(".pdf")?"pdf":"xlsx",bytes);
+      setMessage(saved?"ファイルを保存しました。":"保存を取り消しました。");
+    } catch {setMessage("ファイルを保存できませんでした。");}
+    finally {setBusy(false);}
   }
   return <div className="salesPrinting">
     <h2>分析結果の印刷・出力</h2>
@@ -44,7 +60,8 @@ export default function SalesPrint({ sheets }: {sheets:ReportSheet[]}) {
         <button type="button" disabled={!chosen.length||busy} onClick={()=>void download("xlsx")}>Excel出力</button>
       </div>
       {message && <p role="status">{message}</p>}
-      {ready && <p><a href={ready.url} download={ready.name}>生成したファイルを保存</a></p>}
+      {ready && <p>{desktop ? <button type="button" disabled={busy} onClick={()=>void nativeSave()}>生成したファイルを保存</button> :
+        <a href={ready.url} download={ready.name}>生成したファイルを保存</a>}</p>}
     </div>
     {preview && <article className="salesPrintReport" aria-label="印刷用の分析結果">
       <style>{`@page { size: A4 ${orientation}; margin: 13mm 10mm 15mm; @bottom-center { content: counter(page) " / " counter(pages); } }`}</style>

@@ -1,0 +1,80 @@
+name: Build Windows release
+on:
+  push:
+    tags: ['windows-v*']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-2025
+    permissions:
+      contents: write
+    env:
+      CI: 'true'
+      CARGO_TERM_COLOR: always
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: npm }
+      - name: Verify application version
+        shell: pwsh
+        run: |
+          $version = (Get-Content src-tauri/tauri.conf.json -Raw | ConvertFrom-Json).version
+          if ($env:GITHUB_REF_TYPE -eq "tag" -and $env:GITHUB_REF_NAME -ne "windows-v$version") {
+            throw "The tag does not match the application version."
+          }
+      - run: npm ci
+      - run: npm test
+      - run: npm run typecheck
+      - name: Build Windows x64 and NSIS
+        run: npm run build:windows
+      - name: Build optional MSI
+        continue-on-error: true
+        run: npx tauri bundle --target x86_64-pc-windows-msvc --bundles msi
+      - name: Package ZIP and installers
+        shell: pwsh
+        run: |
+          $dist = (New-Item -ItemType Directory -Force "dist-windows").FullName
+          $portable = (New-Item -ItemType Directory -Force "windows-portable").FullName
+          $target = "src-tauri/target/x86_64-pc-windows-msvc/release"
+          Copy-Item -LiteralPath "$target/real-estate-ai-analyzer.exe" -Destination (Join-Path $portable "RealEstateAIAnalyzer.exe")
+          Copy-Item -LiteralPath "docs/windows-release.md" -Destination (Join-Path $portable "README.md")
+          Compress-Archive -Path (Join-Path $portable "*") -DestinationPath (Join-Path $dist "RealEstateAIAnalyzer-Portable.zip")
+          $setup = Get-ChildItem "$target/bundle/nsis" -Filter "*-setup.exe" | Select-Object -First 1
+          if (!$setup) { throw "NSIS installer was not generated." }
+          Copy-Item -LiteralPath $setup.FullName -Destination (Join-Path $dist "RealEstateAIAnalyzer-Setup.exe")
+          if (Test-Path "$target/bundle/msi") {
+            $msi = Get-ChildItem "$target/bundle/msi" -Filter "*.msi" | Select-Object -First 1
+            if ($msi) { Copy-Item -LiteralPath $msi.FullName -Destination (Join-Path $dist "RealEstateAIAnalyzer.msi") }
+          }
+          Copy-Item -LiteralPath "docs/windows-release.md" -Destination (Join-Path $dist "RELEASE-NOTES.md")
+          $hashes = Get-ChildItem -LiteralPath $dist -File | Sort-Object Name | ForEach-Object {
+            ((Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant()) + "  " + $_.Name
+          }
+          $hashes | Set-Content -LiteralPath (Join-Path $dist "SHA256SUMS.txt") -Encoding ascii
+          Expand-Archive -LiteralPath (Join-Path $dist "RealEstateAIAnalyzer-Portable.zip") -DestinationPath "windows-qa"
+      - name: Test extracted Windows application
+        run: node scripts/test-windows-desktop.mjs windows-qa/RealEstateAIAnalyzer.exe
+      - name: Upload distributables
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: RealEstateAIAnalyzer-Windows-x64
+          path: dist-windows/
+          if-no-files-found: ignore
+      - name: Upload QA evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: RealEstateAIAnalyzer-Windows-QA
+          path: test-results/windows-desktop/
+          if-no-files-found: ignore
+      - name: Publish GitHub release
+        if: github.ref_type == 'tag'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $files = @(Get-ChildItem -LiteralPath dist-windows -File | ForEach-Object FullName)
+          gh release create $env:GITHUB_REF_NAME @files --verify-tag --title "Real Estate AI Analyzer for Windows $env:GITHUB_REF_NAME" --notes-file docs/windows-release.md

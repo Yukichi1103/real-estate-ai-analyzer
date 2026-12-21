@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { housingRent, median, parseObservations, privateRentIndex, type RentalObservation, type RentalTarget } from "@/lib/rent-market";
 import { searchNearbyRents, summarizeRent, type NearbyTarget } from "@/lib/sales-market";
 import type { Value } from "@/lib/proposal-report";
+import type { StoredRent } from "@/lib/desktop";
 
 const clean = (v: string) => v.normalize("NFKC").replace(/\s+/g,"").toLowerCase();
 const money = (value: number | null) => value == null ? "算定不能" : Math.round(value).toLocaleString("ja-JP") + "円";
@@ -25,8 +26,9 @@ export function RentSeries({ points, from, to, label }: { points: readonly (read
   </svg>;
 }
 
-export default function SalesRent({ targets, selected, setSelected, onFuture, onReport }: {
+export default function SalesRent({ targets, selected, setSelected, onFuture, onReport, storedRent, onStoredRent }: {
   targets: Target[]; selected:number; setSelected:(n:number)=>void; onFuture:(n:number|null)=>void; onReport:(rows:Value[][])=>void;
+  storedRent:StoredRent|null; onStoredRent:(rent:StoredRent|null)=>void;
 }) {
   const [period,setPeriod] = useState("30");
   const [custom,setCustom] = useState(30);
@@ -36,6 +38,10 @@ export default function SalesRent({ targets, selected, setSelected, onFuture, on
   const [walk,setWalk] = useState(3), [sqm,setSqm] = useState(20), [radius,setRadius]=useState(1), [age,setAge]=useState(5);
   const [records,setRecords] = useState<RentalObservation[]>([]);
   const [consent,setConsent] = useState(false);
+  useEffect(()=>{
+    setRecords(storedRent?.records ?? []);
+    if(storedRent) setConsent(true);
+  },[storedRent]);
   const [message,setMessage] = useState("");
   const selectedTarget = targets[selected] ?? targets[0];
   const target = selectedTarget?.target;
@@ -95,7 +101,7 @@ export default function SalesRent({ targets, selected, setSelected, onFuture, on
     {comparisons && <p>採用条件 {criteria(comparisons.current)}</p>}
     <details><summary>比較用の許諾済み家賃事例</summary>
       <p>公開デモでは架空資料を使用してください。JSON配列の列は area（市区町村）、station、walk、layout、sqm、age、structure、month、rent、kind（募集／成約）、source です。</p>
-      <label><input type="checkbox" checked={consent} onChange={(e) => { setConsent(e.currentTarget.checked); if (!e.currentTarget.checked) setRecords([]); }}/>利用条件を確認しました</label>
+      <label><input type="checkbox" checked={consent} onChange={(e) => { setConsent(e.currentTarget.checked); if (!e.currentTarget.checked) onStoredRent(null); }}/>利用条件を確認しました</label>
       <label>家賃事例JSON<input type="file" accept=".json,application/json" disabled={!consent} onChange={async (e) => {
         const file=e.currentTarget.files?.[0]; e.currentTarget.value="";
         if (!file) return;
@@ -103,12 +109,13 @@ export default function SalesRent({ targets, selected, setSelected, onFuture, on
           if (file.size > 5_000_000) throw new Error("5 MB以下のJSONを指定してください。");
           const data = parseObservations(await file.text());
           const unique = new Map(data.map((row) => [JSON.stringify([row.area,row.station,row.walk,row.layout,row.sqm,row.age,row.structure,row.month,row.rent,row.kind,row.source,row.lat,row.lon]),row]));
-          setRecords([...unique.values()]);
+          onStoredRent({loaded:new Date().toISOString().slice(0,10),records:[...unique.values()]});
           setMessage(unique.size+"件を読み込みました。");
         }
         catch(error) { setMessage(error instanceof Error ? error.message : "家賃資料を読み込めませんでした。"); }
       }} /></label>
       {message && <p role="status">{message}</p>}
+      {storedRent && <p>比較事例データの取込日 {storedRent.loaded}</p>}
     </details>
     {!valid && <p>比較には所在地またはエリア、築年月、専有面積、駅徒歩と、選択した一致条件が必要です。</p>}
     <div className="salesGrid">{(["成約","募集"] as const).map((kind) => {

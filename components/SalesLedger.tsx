@@ -13,10 +13,11 @@ const stamp = () => new Date().toISOString();
 const companyKey = (name: string) => name.normalize("NFKC").replace(/\s+/g, "").toLowerCase();
 export const listingLabel = (entry: SavedListing) => [entry.fields.propertyName, entry.fields.room].filter(Boolean).join(" ");
 
-export default function SalesLedger({ entries, setEntries, managers, setManagers, onRegistered }: {
+export default function SalesLedger({ entries, setEntries, managers, setManagers, onRegistered, desktop }: {
   entries: SavedListing[]; setEntries: (entries: SavedListing[]) => void;
   managers: ManagementCompany[]; setManagers: (managers: ManagementCompany[]) => void;
   onRegistered?: (entries:SavedListing[])=>void;
+  desktop?:boolean;
 }) {
   const [query, setQuery] = useState("");
   const [selected, setSelected] = useState("");
@@ -67,7 +68,7 @@ export default function SalesLedger({ entries, setEntries, managers, setManagers
         onRegistered?.(added);
       }} />
     <details><summary>販売図面台帳</summary>
-      <p>公開版の台帳と原本は開いている画面のメモリーに保持します。再読み込みすると消去されます。</p>
+      <p>{desktop ? "Windows版では保存操作で架空台帳と原本を端末に記録します。" : "公開版の台帳と原本は開いている画面のメモリーに保持します。再読み込みすると消去されます。"}</p>
       <label>登録済み物件を検索<input value={query} onChange={(e) => setQuery(e.currentTarget.value)} /></label>
       <div className="salesActions">{entries.filter((entry) => companyKey([listingLabel(entry),entry.fields.address,entry.fields.nearestStation].join(" ")).includes(companyKey(query)))
         .map((entry) => <button key={entry.id} type="button" onClick={() => select(entry)}>{listingLabel(entry)} {entry.fields.address}</button>)}</div>

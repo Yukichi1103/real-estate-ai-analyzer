@@ -1,10 +1,12 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import SalesLedger, { listingLabel, type ManagementCompany, type SavedListing } from "./SalesLedger";
 import SalesRent from "./SalesRent";
 import SalesLand from "./SalesLand";
 import SalesPrint from "./SalesPrint";
+import DesktopWorkspace from "./DesktopWorkspace";
+import { isTauri, type StoredRent } from "@/lib/desktop";
 import { areaFromAddress } from "@/lib/sales-market";
 import { repaymentComparison, repaymentSheet, salesSheet } from "@/lib/sales-report";
 import type { Value } from "@/lib/proposal-report";
@@ -104,6 +106,9 @@ export default function SalesSimulator() {
   const [count,setCount]=useState(1);
   const [entries,setEntries]=useState<SavedListing[]>([]);
   const [managers,setManagers]=useState<ManagementCompany[]>([]);
+  const [storedRent,setStoredRent]=useState<StoredRent|null>(null);
+  const [desktop,setDesktop]=useState(false);
+  useEffect(()=>setDesktop(isTauri()),[]);
   const [chain,setChain]=useState(false);
   const [share,setShare]=useState<Num>(100);
   const [budget,setBudget]=useState<Num>(0);
@@ -176,7 +181,7 @@ export default function SalesSimulator() {
   ];
   return <main className="salesShell">
     <header className="salesHeader"><p>Real Estate AI Analyzer</p><h1>顧客別投資シミュレーター</h1>
-      <p>公開デモ専用。架空の顧客情報・販売図面のみ入力してください。</p>
+      <p>{desktop ? "Windows版デモ専用" : "公開デモ専用"}。架空の顧客情報・販売図面のみ入力してください。</p>
       <nav aria-label="試算項目">{sectionNames.map((name,i)=><a key={name} href={"#step-"+(i+1)}>{name}</a>)}</nav>
     </header>
     <section id="step-1"><h2>顧客情報</h2>
@@ -188,7 +193,10 @@ export default function SalesSimulator() {
       <p>既存借入がない場合は年間返済額に0円を入力してください。</p>
     </section>
     <section id="step-2"><h2>物件情報・販売図面</h2>
-      <SalesLedger entries={entries} setEntries={setEntries} managers={managers} setManagers={setManagers} onRegistered={added=>{
+      <DesktopWorkspace listings={entries} managers={managers} rent={storedRent} onRestore={(listings,companies,rents)=>{
+        setEntries(listings);setManagers(companies);setStoredRent(rents);setSlots([emptySlot(),emptySlot(),emptySlot()]);setCount(1);
+      }}/>
+      <SalesLedger desktop={desktop} entries={entries} setEntries={setEntries} managers={managers} setManagers={setManagers} onRegistered={added=>{
         const free=slots.flatMap((slot,i)=>!slot.listingId && !Object.values(slot.fields).some(Boolean) && !slot.start && slot.costs==null &&
           slot.evaluation==null && slot.main.amount==null && slot.main.rate==null && slot.main.years==null &&
           slot.secondary.amount==null && slot.secondary.rate==null && slot.secondary.years==null ? [i] : []);
@@ -289,7 +297,8 @@ export default function SalesSimulator() {
       </> : <p>物件・融資条件を確認すると返済比較を表示します。</p>}
     </section>
     <section id="step-6"><h2>家賃相場</h2>
-      <SalesRent targets={rentTargets} selected={marketIndex} setSelected={setMarketProperty} onFuture={future=>update(marketIndex,{future})} onReport={setRentReport}/>
+      <SalesRent targets={rentTargets} selected={marketIndex} setSelected={setMarketProperty} onFuture={future=>update(marketIndex,{future})} onReport={setRentReport}
+        storedRent={storedRent} onStoredRent={setStoredRent}/>
       <SalesLand address={activeMarket.fields.address ?? ""} coordinates={rentTargets[marketIndex].target.coordinates} onReport={setLandReport}/>
     </section>
     <section id="step-7"><h2>節税</h2>

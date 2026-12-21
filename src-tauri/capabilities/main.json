@@ -1,0 +1,8 @@
+{
+  "identifier": "main-local",
+  "description": "Main window with application-specific IPC",
+  "windows": [
+    "main"
+  ],
+  "permissions": []
+}

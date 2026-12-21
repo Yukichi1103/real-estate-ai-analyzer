@@ -8,3 +8,4 @@ private/
 uploads/
 generated-reports/
 public/ocr/
+/src-tauri/target/
