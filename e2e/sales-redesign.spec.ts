@@ -16,7 +16,7 @@ test("営業画面に指定の7項目と8融資枠だけを表示し、3戸の�
   await page.getByLabel("購入戸数").selectOption("3");
   for(let i=0;i<3;i++){
     const property=page.locator("#step-2 > fieldset").nth(i);
-    for(const [label,value] of Object.entries({"販売価格（円）":"2400000","現在賃料（月額・円）":"120000","管理費（月額・円）":"8000",
+    for(const [label,value] of Object.entries({"顧客への販売価格（円）":"2400000","現在賃料（月額・円）":"120000","管理費（月額・円）":"8000",
       "修繕積立金（月額・円）":"10000","固定資産税（年額・円）":"24000","購入年月":"2027-01","購入諸費用（円）":"100000"})) {
       await property.getByLabel(label,{exact:true}).fill(value);
     }
@@ -88,7 +88,7 @@ test("販売図面を部屋別に記憶し、管理会社の登録・再呼出�
   await page.getByRole("button",{name:"照合済みの更新を保存"}).click();
   await expect(page.getByText("関連物件 架空レジデンス 102")).toBeVisible();
   await expect(page.getByLabel("台帳から選択").nth(1).locator("option:checked")).toHaveText("架空レジデンス 102");
-  await expect(page.locator("#step-2 > fieldset").nth(1).getByLabel("販売価格（円）")).toHaveValue("2400万円");
+  await expect(page.locator("#step-2 > fieldset").nth(1).getByLabel("販売価格（円）",{exact:true})).toHaveValue("2400万円");
   page.once("dialog",(dialog)=>dialog.accept());
   await page.getByRole("button",{name:"物件・原本を削除"}).click();
   await expect(page.getByLabel("台帳から選択").first().locator("option")).toHaveText(["手入力","架空レジデンス 101"]);
@@ -152,10 +152,21 @@ test("販売図面から直接試算し、公示・地価調査とA4のPDF・Exc
   await fixture.close();
   await page.getByText("販売図面から購入物件を追加",{exact:true}).click();
   await page.getByLabel("販売図面ファイル").setInputFiles({name:"analysis.pdf",mimeType:"application/pdf",buffer:pdf});
+  await page.getByRole("group",{name:"顧客への売値・金融機関評価"}).getByLabel("顧客への販売価格（円）",{exact:true}).fill("25000000");
+  await page.getByLabel("SBJの台帳評価額（円）").fill("12000000");
+  await page.getByLabel("SBJの評価確認日").fill("2026-12-01");
+  await page.getByLabel("評価に関する備考").fill("社内検証メモ");
   await page.getByLabel("原本と照合し、入力した項目を承認する").check();
   await page.getByRole("button",{name:"承認済み物件を台帳へ登録"}).click();
   const property=page.locator("#step-2 > fieldset");
-  await expect(property.getByLabel("販売価格（円）")).toHaveValue("2400万円");
+  await expect(property.getByLabel("販売価格（円）",{exact:true})).toHaveValue("2400万円");
+  await expect(property.getByLabel("顧客への販売価格（円）",{exact:true})).toHaveValue("25000000");
+  await expect(page.getByLabel("SBJ評価額（円）")).toHaveValue("12000000");
+  const listingId=await property.getByLabel("台帳から選択").inputValue();
+  await property.getByLabel("台帳から選択").selectOption("");
+  await property.getByLabel("台帳から選択").selectOption(listingId);
+  await expect(property.getByLabel("顧客への販売価格（円）",{exact:true})).toHaveValue("25000000");
+  await expect(page.getByLabel("SBJ評価額（円）")).toHaveValue("12000000");
   await property.getByLabel("購入年月").fill("2027-01");
   await property.getByLabel("購入諸費用（円）").fill("100000");
   await page.getByLabel("年収（円）",{exact:true}).fill("6000000");
@@ -169,7 +180,11 @@ test("販売図面から直接試算し、公示・地価調査とA4のPDF・Exc
   await expect(page.getByText("国土数値情報 都道府県地価調査 2026年",{exact:true})).toBeVisible();
   await expect(page.getByRole("img",{name:/同地点地価推移/})).toHaveCount(2);
   const controls=page.locator(".salesPrintControls");
-  const checks=controls.getByRole("checkbox");
+  await expect(controls.getByLabel("社内用の金融機関評価を出力に含める")).not.toBeChecked();
+  await expect(controls.getByLabel("金融機関評価（社内用）",{exact:true})).toHaveCount(0);
+  await expect(controls.getByLabel("全額自己資金",{exact:true})).toBeVisible();
+  await expect(controls.getByLabel("35年ローン",{exact:true})).toBeVisible();
+  const checks=controls.locator("fieldset").getByRole("checkbox");
   for(const check of await checks.all()) await check.uncheck();
   await controls.getByLabel("繰り上げ返済",{exact:true}).check();
   await controls.getByRole("button",{name:"印刷プレビュー",exact:true}).click();
@@ -205,6 +220,20 @@ test("販売図面から直接試算し、公示・地価調査とA4のPDF・Exc
       }
     }
   }
+  await expect(page.getByRole("img",{name:"ローン残債推移（円）",exact:true})).toBeVisible();
+  await controls.getByLabel("返済比較",{exact:true}).check();
+  await controls.getByRole("button",{name:"Excel出力",exact:true}).click();
+  const workbookLink=controls.getByRole("link",{name:"生成したファイルを保存"});
+  const exportParts=async()=>{
+    const bytes=await workbookLink.evaluate(async (a)=>Array.from(new Uint8Array(await (await fetch((a as HTMLAnchorElement).href)).arrayBuffer())));
+    return Object.values(unzipSync(Uint8Array.from(bytes))).map(bytes=>strFromU8(bytes)).join("\n");
+  };
+  await expect.poll(exportParts).toContain("35年ローン");
+  expect(await exportParts()).not.toContain("社内検証メモ");
+  await controls.getByLabel("社内用の金融機関評価を出力に含める").check();
+  await expect(workbookLink).toHaveCount(0);
+  await controls.getByRole("button",{name:"Excel出力",exact:true}).click();
+  await expect.poll(exportParts).toContain("社内検証メモ");
   const downloadEvent=page.waitForEvent("download",{timeout:12000});
   await controls.getByRole("link",{name:"生成したファイルを保存"}).click();
   expect((await downloadEvent).suggestedFilename()).toBe("投資試算.xlsx");

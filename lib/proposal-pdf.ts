@@ -93,7 +93,11 @@ export async function createCustomerPdf(sheets: ReportSheet[], orientation?: "po
       if (options.chart && offset === 0 && entries.length <= 8) {
         const { label, series } = options.chart;
         const top = 365, left = 42, chartWidth = width - 84;
-        const max = Math.max(1, ...series.flatMap(({values}) => values));
+        const allValues = series.flatMap(({values}) => values);
+        const max = Math.max(1, ...allValues), min = Math.min(0, ...allValues);
+        const chartY = (value:number) => top + 148 - (value-min)/(max-min)*120;
+        ctx.strokeStyle = "#aab2bc";
+        ctx.beginPath(); ctx.moveTo(left,chartY(0)); ctx.lineTo(left+chartWidth,chartY(0)); ctx.stroke();
         ctx.font = 'bold 10px "Yu Gothic", "Meiryo", sans-serif';
         ctx.fillStyle = "#142238";
         ctx.fillText(label, left, top);
@@ -103,7 +107,7 @@ export async function createCustomerPdf(sheets: ReportSheet[], orientation?: "po
           ctx.beginPath();
           values.forEach((value, i) => {
             const x = left + i * chartWidth / Math.max(1, values.length - 1);
-            const y = top + 148 - value / max * 120;
+            const y = chartY(value);
             if (i) ctx.lineTo(x, y); else ctx.moveTo(x, y);
           });
           ctx.stroke();

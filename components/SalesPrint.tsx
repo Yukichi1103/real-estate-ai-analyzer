@@ -7,7 +7,7 @@ import { splitPrintSheets } from "@/lib/sales-report";
 import type { ReportSheet } from "@/lib/proposal-report";
 import { isTauri, printDesktopPage, saveDesktopFile } from "@/lib/desktop";
 
-export default function SalesPrint({ sheets }: {sheets:ReportSheet[]}) {
+export default function SalesPrint({ sheets, internalSheet }: {sheets:ReportSheet[]; internalSheet?:ReportSheet}) {
   const [orientation,setOrientation]=useState<"portrait"|"landscape">("portrait");
   const [omitted,setOmitted]=useState<string[]>([]);
   const [preview,setPreview]=useState(false);
@@ -17,7 +17,9 @@ export default function SalesPrint({ sheets }: {sheets:ReportSheet[]}) {
   const [desktop,setDesktop]=useState(false);
   useEffect(()=>setDesktop(isTauri()),[]);
   useEffect(()=>()=>{if(ready)URL.revokeObjectURL(ready.url);},[ready]);
-  const chosen=sheets.filter(sheet=>!omitted.includes(sheet.title));
+  const [includeInternal,setIncludeInternal]=useState(false);
+  const available=includeInternal && internalSheet ? [...sheets,internalSheet] : sheets;
+  const chosen=available.filter(sheet=>!omitted.includes(sheet.title));
   const printable=splitPrintSheets(chosen,orientation);
   async function download(format:"pdf"|"xlsx") {
     setBusy(true);setMessage("");
@@ -51,7 +53,9 @@ export default function SalesPrint({ sheets }: {sheets:ReportSheet[]}) {
     <div className="salesPrintControls">
       <label>用紙の向き<select aria-label="用紙の向き" value={orientation} onChange={e=>setOrientation(e.currentTarget.value as typeof orientation)}>
         <option value="portrait">A4縦</option><option value="landscape">A4横</option></select></label>
-      <fieldset><legend>印刷・出力する範囲</legend><div className="salesGrid">{sheets.map(sheet=>
+      {internalSheet && <label><input type="checkbox" checked={includeInternal} disabled={busy}
+        onChange={e=>{setReady(null);setIncludeInternal(e.currentTarget.checked);}}/>社内用の金融機関評価を出力に含める</label>}
+      <fieldset><legend>印刷・出力する範囲</legend><div className="salesGrid">{available.map(sheet=>
         <label key={sheet.title}><input type="checkbox" checked={!omitted.includes(sheet.title)} onChange={e=>setOmitted(e.currentTarget.checked ? omitted.filter(name=>name!==sheet.title) : [...omitted,sheet.title])}/>{sheet.title}</label>)}</div></fieldset>
       <div className="salesActions">
         <button type="button" disabled={!chosen.length} onClick={()=>setPreview(!preview)}>{preview?"プレビューを閉じる":"印刷プレビュー"}</button>
@@ -76,10 +80,13 @@ export default function SalesPrint({ sheets }: {sheets:ReportSheet[]}) {
   </div>;
 }
 
-function PrintChart({chart}:{chart:NonNullable<ReportSheet["chart"]>}):ReactNode {
-  const max=Math.max(1,...chart.series.flatMap(series=>series.values));
+export function PrintChart({chart}:{chart:NonNullable<ReportSheet["chart"]>}):ReactNode {
+  const values=chart.series.flatMap(series=>series.values);
+  const max=Math.max(1,...values),min=Math.min(0,...values);
+  const y=(value:number)=>135-(value-min)/(max-min)*115;
   return <><svg className="salesChart" viewBox="0 0 500 150" role="img" aria-label={chart.label}>
+    <line x1="20" x2="475" y1={y(0)} y2={y(0)} stroke="#aab2bc"/>
     {chart.series.map((series,i)=><polyline key={series.label} fill="none" stroke={["#294166","#967343","#17745b"][i%3]}
-      strokeDasharray={i===0?"4 3":undefined} strokeWidth="2" points={series.values.map((n,j)=>(20+j/Math.max(1,series.values.length-1)*455)+","+(135-n/max*115)).join(" ")}/>)}
+      strokeDasharray={["4 3",undefined,"9 3 2 3"][i%3]} strokeWidth="2" points={series.values.map((n,j)=>(20+j/Math.max(1,series.values.length-1)*455)+","+y(n)).join(" ")}/>)}
   </svg><p>{chart.label} ／ {chart.series.map(s=>s.label).join("、")}</p></>;
 }

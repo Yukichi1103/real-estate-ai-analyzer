@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { annualTaxImpact, conservativeTaxReserve, customerTax, propertyTaxMonth, salaryIncome, type TaxCustomer, type TaxPurchase } from "./customer-tax";
+import { annualTaxImpact, conservativeTaxReserve, customerTax, estimateEmployeeSocial, propertyTaxMonth, salaryIncome, type TaxCustomer, type TaxPurchase } from "./customer-tax";
 import { compareRepayment } from "./repayment-strategy";
 
 const household: TaxCustomer = { salary: 5000000, social: 600000, otherIncome: 0,
@@ -55,4 +55,14 @@ it("caps chain principal and fees against after-reserve operating surplus across
       Math.max(0, row.netOperations - row.payment - row.taxReserve - 20000) + 1e-6);
     expect(row.balances.every((value) => value >= 0)).toBe(true);
   }
+});
+
+it("estimates employee premiums using the age bracket and honors source-document overrides",()=>{
+  expect(estimateEmployeeSocial(6_000_000,null)).toBe(851400);
+  expect(estimateEmployeeSocial(6_000_000,40)).toBe(900000);
+  expect(estimateEmployeeSocial(6_000_000,65)).toBe(851400);
+  expect(estimateEmployeeSocial(6_000_000,70)).toBeNull();
+  const overridden=customerTax({...household,salary:6_000_000,salaryIncomeOverride:4_300_000,social:700_000},2026);
+  expect(overridden.salary).toBe(4_300_000);
+  expect(overridden.salaryDeduction).toBe(1_700_000);
 });

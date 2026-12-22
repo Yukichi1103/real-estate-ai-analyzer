@@ -6,7 +6,11 @@ import { readSalesSheet } from "@/lib/sales-sheet-reader";
 import { candidateValueKey, numericSheetKeys, salesSheetCandidates, sheetFieldIssue, sheetIdentity, sheetKeys, sheetNumber, type SheetFields, type SheetKey, type SheetRegion } from "@/lib/sales-sheet";
 import SalesSheetPreview from "./SalesSheetPreview";
 
+import SaleTermsEditor from "./SaleTermsEditor";
+import type { SaleTerms } from "@/lib/sale-terms";
+
 type Draft = {
+  terms?: SaleTerms; managerId?: string;
   name: string; fields: SheetFields; candidates: ReturnType<typeof salesSheetCandidates>;
   approved: boolean; error?: string;
   file: File; pages: number; page: number; reviewed: Partial<Record<SheetKey, boolean>>;
@@ -15,9 +19,10 @@ type Draft = {
 export const salesFieldLabels = { ...propertyLabels, room: "部屋番号", landShare: "土地割合（%）", buildingShare: "建物割合（%）" };
 const labels = salesFieldLabels;
 
-export default function SalesSheetImport({ capacity, existing, onApply, onRegister }: {
+export default function SalesSheetImport({ capacity, existing, onApply, onRegister, managers = [] }: {
   capacity: number; existing: SheetFields[]; onApply: (fields: SheetFields[]) => void;
-  onRegister?: (items: { fields: SheetFields; file: File; pages: number }[]) => void;
+  managers?: { id:string; name:string }[];
+  onRegister?: (items: { fields: SheetFields; file: File; pages: number; terms?: SaleTerms; managerId?: string }[]) => void;
 }) {
   const [drafts, setDrafts] = useState<Draft[]>([]);
   const [message, setMessage] = useState("");
@@ -84,7 +89,7 @@ export default function SalesSheetImport({ capacity, existing, onApply, onRegist
       known.add(key);
       reviewedFields.push(fields);
     }
-    if (onRegister) onRegister(selected.map(({ file, pages }, index) => ({ file, pages, fields: reviewedFields[index] })));
+    if (onRegister) onRegister(selected.map(({ file, pages, terms, managerId }, index) => ({ file, pages, terms, managerId, fields: reviewedFields[index] })));
     else onApply(reviewedFields);
     setDrafts((old) => old.filter((draft) => !selected.includes(draft)));
     setMessage(selected.length + (onRegister ? "件を販売図面台帳に登録しました。" : "件を購入物件に反映しました。"));
@@ -121,6 +126,10 @@ export default function SalesSheetImport({ capacity, existing, onApply, onRegist
             onChange={(event) => update(index, { approved: false, reviewed: { ...draft.reviewed, [key]: event.currentTarget.checked } })} />{draft.reviewed[key] ? "確認済み" : "原本と照合する"}</label>
         </div>;
       })}</div></div>
+      {onRegister && <><SaleTermsEditor value={draft.terms ?? {}} change={terms => update(index,{terms})}/>
+        <label>登録する管理会社<select value={draft.managerId ?? ""} onChange={e => update(index,{managerId:e.currentTarget.value || undefined})}>
+          <option value="">資料記載の会社名と照合</option>{managers.map(m => <option key={m.id} value={m.id}>{m.name}</option>)}
+        </select></label></>}
       <p>OCRの行スコアはエンジンの認識指標です。候補の正答確率を表しません。候補ボタンで原本のページを開き、位置を保持できた行を強調します。</p>
       <label><input type="checkbox" checked={draft.approved} disabled={busy}
         onChange={(event) => update(index, { approved: event.currentTarget.checked, reviewed: event.currentTarget.checked ?

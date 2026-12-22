@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { emptySalesLoan, financingPlans, firstYearPayments, repaymentRatio, salesFunding, taxComparison } from "./sales-finance";
+import { emptySalesLoan, financingPlans, firstYearPayments, purchaseRepaymentScenarios, repaymentRatio, salesFunding, taxComparison } from "./sales-finance";
 import { compareRepayment, monthKey } from "./repayment-strategy";
 import type { TaxCustomer, TaxPurchase } from "./customer-tax";
 
@@ -15,7 +15,7 @@ test.each(financingPlans)("%s の評価差額・自己資金・融資上限", (_
   expect(funding.secondaryExpected).toBe(secondary ? 5_000_000 : 0);
   expect(funding.equity).toBe(secondary ? 800_000 : 5_800_000);
   const limited=salesFunding(24_000_000,800_000,19_000_000,!!secondary,{ ...emptySalesLoan,limit:18_000_000 },
-    { ...emptySalesLoan,amount:5_000_000,limit:2_000_000 })!;
+    { ...emptySalesLoan,limit:2_000_000 })!;
   expect(limited.capShortfall).toBe(secondary ? 4_000_000 : 1_000_000);
   expect(limited.equity).toBe(secondary ? 4_800_000 : 6_800_000);
   expect(salesFunding(24_000_000,0,26_000_000,!!secondary,emptySalesLoan,emptySalesLoan)!.secondaryLoan).toBe(0);
@@ -24,6 +24,10 @@ test.each(financingPlans)("%s の評価差額・自己資金・融資上限", (_
 test("評価と実行額を分け、過大借入・空欄を検出する",()=>{
   expect(salesFunding(100,20,60,true,{...emptySalesLoan,amount:50},{...emptySalesLoan,amount:35})?.equity).toBe(35);
   expect(salesFunding(100,20,60,true,{...emptySalesLoan,amount:80},{...emptySalesLoan,amount:35})?.invalid).toBe(true);
+  expect(salesFunding(100,20,null,true,emptySalesLoan,emptySalesLoan)).toBeNull();
+  expect(salesFunding(100,20,null,true,{...emptySalesLoan,amount:50,limit:40},{...emptySalesLoan,amount:35})).toMatchObject({
+    mainExpected:null,secondaryExpected:null,total:85,equity:35,approvalAboveLimit:true,
+  });
   expect(repaymentRatio(6_000_000,null,1_200_000)).toBeNull();
   expect(repaymentRatio(6_000_000,300_000,1_500_000)).toBe(30);
 });
@@ -51,4 +55,26 @@ test("通常返済の利息と税務の物件集計に補完融資を含める",
   expect(base.months[0].interestByProperty[0]).toBeCloseTo(4500);
   const tax=taxComparison(customer,[p],base);
   expect(tax[0].interest).toBeCloseTo(base.months.slice(0,12).reduce((sum,row)=>sum+row.interestByProperty[0],0));
+});
+
+test.each([1,2,3])("%i戸で現金・35年・繰り上げの元利と35年資金収支を比較", count=>{
+  const properties=Array.from({length:count},(_,i):TaxPurchase=>({
+    ...purchase,startMonth:i===0?"2027-01":"2027-07",
+    loans:[{loan:1_200_000,rate:2,years:10,extras:[{month:"2028-01",amount:500_000,repeat:"一回"}]},
+      {loan:300_000,rate:0,years:3}],
+  }));
+  const [cash,standard,early]=purchaseRepaymentScenarios(properties,customer,500_000);
+  expect(cash.loan).toBe(0);
+  expect(cash.monthly).toBe(0);
+  expect(cash.result.interest).toBe(0);
+  expect(cash.equity-standard.equity).toBe(1_500_000*count);
+  expect(standard.result.states[0].loans.map(l=>l.term)).toEqual([420,36]);
+  expect(early.result.states[0].loans.map(l=>l.term)).toEqual([420,36]);
+  expect(early.extra).toBeGreaterThan(0);
+  expect(early.interestSaved).toBeGreaterThan(0);
+  for (const scenario of [cash,standard,early]) {
+    const equity=scenario.result.months.slice(0,420).reduce((sum,m)=>sum+m.equity,0);
+    expect(scenario.years[34].capitalAfter).toBeCloseTo(scenario.years[34].afterAccumulated!-equity);
+    expect(scenario.years[34].capitalBefore).toBeCloseTo(scenario.years[34].accumulated-equity);
+  }
 });

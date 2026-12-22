@@ -58,11 +58,25 @@ fn valid_workspace(raw: &str) -> Result<(), String> {
     let managers = state["managers"].as_array().ok_or_else(invalid)?;
     if listings.len() > 100 || managers.len() > 500 { return Err(invalid()); }
     for listing in listings {
-        if !fields_only(listing, &["id","fields","fileName","fileType","fileBytes","pages","managerId","registered","updated"]) ||
+        if !fields_only(listing, &["id","fields","fileName","fileType","fileBytes","pages","managerId","registered","updated","terms"]) ||
             !fields_only(&listing["fields"], ALLOWED_FIELDS) ||
             !listing["fields"].as_object().unwrap().values().all(|v| text(v, 1000)) ||
             !["id","fileName","fileType","managerId","registered","updated"].iter().all(|key| text(&listing[*key], 512)) ||
             !matches!(listing["pages"].as_u64(), Some(1..=12)) { return Err(invalid()); }
+        if let Some(terms) = listing.get("terms") {
+            let yen = |value: &Value| value.as_u64().is_some_and(|amount| amount <= 9_007_199_254_740_991);
+            if !fields_only(terms, &["price","evaluations","notes"]) ||
+                terms.get("price").is_some_and(|value| !yen(value) || value.as_u64() == Some(0)) ||
+                terms.get("notes").is_some_and(|value| !text(value, 8000)) { return Err(invalid()); }
+            if let Some(evaluations) = terms.get("evaluations") {
+                if !fields_only(evaluations, &["SBJ","滋賀","UI","楽天"]) { return Err(invalid()); }
+                for evaluation in evaluations.as_object().unwrap().values() {
+                    if !fields_only(evaluation, &["amount","checked"]) ||
+                        evaluation.get("amount").is_some_and(|value| !yen(value)) ||
+                        evaluation.get("checked").is_some_and(|value| !text(value, 10)) { return Err(invalid()); }
+                }
+            }
+        }
         let encoded = listing["fileBytes"].as_str().ok_or_else(invalid)?;
         if encoded.len() > 28 * 1024 * 1024 { return Err(invalid()); }
         let bytes = STANDARD.decode(encoded).map_err(|_| invalid())?;

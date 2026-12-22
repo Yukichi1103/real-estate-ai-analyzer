@@ -6,17 +6,21 @@ import SalesSheetPreview from "./SalesSheetPreview";
 import { numericSheetKeys, sheetFieldIssue, sheetIdentity, sheetKeys, sheetNumber, type SheetFields } from "@/lib/sales-sheet";
 import { readSalesSheet } from "@/lib/sales-sheet-reader";
 
-export type SavedListing = { id: string; fields: SheetFields; file: File; pages: number; managerId: string; registered: string; updated: string };
+import SaleTermsEditor from "./SaleTermsEditor";
+import type { SaleTerms } from "@/lib/sale-terms";
+
+export type SavedListing = { terms?: SaleTerms; id: string; fields: SheetFields; file: File; pages: number; managerId: string; registered: string; updated: string };
 export type ManagementCompany = { id: string; name: string; phone: string; email: string; address: string; notes: string };
 const emptyManager: ManagementCompany = { id:"", name:"", phone:"", email:"", address:"", notes:"" };
 const stamp = () => new Date().toISOString();
 const companyKey = (name: string) => name.normalize("NFKC").replace(/\s+/g, "").toLowerCase();
 export const listingLabel = (entry: SavedListing) => [entry.fields.propertyName, entry.fields.room].filter(Boolean).join(" ");
 
-export default function SalesLedger({ entries, setEntries, managers, setManagers, onRegistered, desktop }: {
+export default function SalesLedger({ entries, setEntries, managers, setManagers, onRegistered, onUpdated, desktop }: {
   entries: SavedListing[]; setEntries: (entries: SavedListing[]) => void;
   managers: ManagementCompany[]; setManagers: (managers: ManagementCompany[]) => void;
   onRegistered?: (entries:SavedListing[])=>void;
+  onUpdated?: (entry:SavedListing)=>void;
   desktop?:boolean;
 }) {
   const [query, setQuery] = useState("");
@@ -42,7 +46,9 @@ export default function SalesLedger({ entries, setEntries, managers, setManagers
     if (entries.some((entry) => entry.id !== editing.id && sheetIdentity(entry.fields) === sheetIdentity(fields))) {
       setNotice("物件名・所在地・部屋番号が重複しています。"); return;
     }
-    setEntries(entries.map((entry) => entry.id === editing.id ? { ...editing, updated: stamp() } : entry));
+    const updated = { ...editing, updated: stamp() };
+    setEntries(entries.map((entry) => entry.id === editing.id ? updated : entry));
+    onUpdated?.(updated);
     setEditing(null); setNotice("物件と原本を更新しました。");
   }
   function saveCompany() {
@@ -56,11 +62,11 @@ export default function SalesLedger({ entries, setEntries, managers, setManagers
     setCompany(next); setNotice("管理会社を保存しました。");
   }
   return <>
-    <SalesSheetImport capacity={3} existing={entries.map((entry) => entry.fields)} onApply={() => {}}
+    <SalesSheetImport capacity={3} managers={managers} existing={entries.map((entry) => entry.fields)} onApply={() => {}}
       onRegister={(items) => {
         const added = items.map((item) => {
           const now = stamp();
-          const managerId = managers.find((manager) => companyKey(manager.name) === companyKey(item.fields.managementCompany ?? ""))?.id ?? "";
+          const managerId = item.managerId ?? managers.find((manager) => companyKey(manager.name) === companyKey(item.fields.managementCompany ?? ""))?.id ?? "";
           return { ...item, id: crypto.randomUUID(), managerId, registered: now, updated: now };
         });
         setEntries([...entries, ...added]);
@@ -88,6 +94,7 @@ export default function SalesLedger({ entries, setEntries, managers, setManagers
           {sheetKeys.map((key) => <label key={key}>{salesFieldLabels[key]}
             <input value={editing.fields[key] ?? ""} onChange={(e) => setEditing({ ...editing, fields: { ...editing.fields, [key]: e.currentTarget.value } })} />
             <small>{sheetFieldIssue(key, editing.fields[key] ?? "")}</small></label>)}
+          <SaleTermsEditor value={editing.terms ?? {}} change={terms => setEditing({...editing,terms})}/>
           <label>登録済み管理会社<select aria-label="登録済み管理会社" value={editing.managerId} onChange={(e) => setEditing({ ...editing, managerId:e.currentTarget.value })}>
             <option value="">未選択</option>{managers.map((item) => <option value={item.id} key={item.id}>{item.name}</option>)}
           </select></label>

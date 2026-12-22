@@ -1,6 +1,6 @@
-import type { compareRepayment, RepaymentLoan, RepaymentPurchase } from "./repayment-strategy";
+import { compareRepayment, monthKey, type RepaymentLoan, type RepaymentPurchase } from "./repayment-strategy";
 import { loanSchedule } from "./investment-simulation";
-import { annualTaxImpact, type TaxCustomer, type TaxPurchase } from "./customer-tax";
+import { annualTaxImpact, conservativeTaxReserve, type TaxCustomer, type TaxPurchase } from "./customer-tax";
 
 export const financingPlans = [
   ["SBJのみ", "SBJ", null], ["SBJ＋アプラス", "SBJ", "アプラス"],
@@ -16,19 +16,22 @@ const nonnegative = (value: number | null): value is number => value != null && 
 
 export function salesFunding(price: number | null, expenses: number | null, evaluation: number | null, supplement: boolean,
   main: SalesLoanInput, secondary: SalesLoanInput) {
-  if (!nonnegative(price) || !nonnegative(evaluation) || price === 0) return null;
-  const mainExpected = Math.min(evaluation, price);
-  const secondaryExpected = supplement ? Math.max(0, price - evaluation) : 0;
+  if (!nonnegative(price) || price === 0) return null;
+  const mainExpected = nonnegative(evaluation) ? Math.min(evaluation, price) : null;
+  const secondaryExpected = !supplement ? 0 : nonnegative(evaluation) ? Math.max(0, price - evaluation) : null;
+  if ((main.amount ?? mainExpected) == null || (supplement && (secondary.amount ?? secondaryExpected) == null)) return null;
   const cap = (amount: number, limit: number | null) => nonnegative(limit) ? Math.min(amount, limit) : amount;
-  const mainLoan = cap(main.amount ?? mainExpected, main.limit);
-  const secondaryLoan = supplement ? cap(secondary.amount ?? secondaryExpected, secondary.limit) : 0;
+  const mainLoan = main.amount ?? cap(mainExpected!, main.limit);
+  const secondaryLoan = supplement ? secondary.amount ?? cap(secondaryExpected!, secondary.limit) : 0;
+  const approvalAboveLimit = (nonnegative(main.limit) && mainLoan > main.limit) ||
+    (supplement && nonnegative(secondary.limit) && secondaryLoan > secondary.limit);
   const total = mainLoan + secondaryLoan;
   const invalid = total > price || !nonnegative(mainLoan) || !nonnegative(secondaryLoan);
   const expense = nonnegative(expenses) ? expenses : null;
-  return { mainExpected, secondaryExpected, mainLoan, secondaryLoan, invalid, total,
+  return { mainExpected, secondaryExpected, mainLoan, secondaryLoan, invalid, approvalAboveLimit, total,
     purchaseEquity: Math.max(0, price - total),
     equity: expense == null || invalid ? null : price + expense - total,
-    capShortfall: Math.max(0, Math.min(price, (main.amount ?? mainExpected) + (supplement ? secondary.amount ?? secondaryExpected : 0)) - total) };
+    capShortfall: Math.max(0, Math.min(price, (main.amount ?? mainExpected!) + (supplement ? secondary.amount ?? secondaryExpected! : 0)) - total) };
 }
 
 export function repaymentRatio(salary: number | null, existingAnnual: number | null, newAnnual = 0) {
@@ -58,4 +61,55 @@ export function taxComparison(customer: TaxCustomer, properties: TaxPurchase[], 
     const before = months.reduce((sum, row) => sum + (row ? row.cashFlow + row.taxReserve : 0), 0);
     return { year, ...taxes, cumulative, cashAfterTax: before - taxes.delta };
   });
+}
+
+export function purchaseRepaymentScenarios(purchases: TaxPurchase[], customer: TaxCustomer | null, budget: number) {
+  const capital = purchases.map(p => ({...p, loan:0, loans:[]}));
+  const financed = purchases.map(p => ({...p, loans:p.loans?.map((loan,i) =>
+    i === 0 && loan.loan ? {...loan,years:35} : loan)}));
+  const reserve = customer && financed.every(p => p.tax) ? conservativeTaxReserve(customer,financed) : undefined;
+  const setups = [
+    {label:"全額自己資金",purchases:capital,result:compareRepayment(capital,"通常",0,0)},
+    {label:"35年ローン",purchases:financed,result:compareRepayment(financed,"通常",0,0)},
+    {label:"繰り上げ返済あり",purchases:financed,result:compareRepayment(financed,"任意",0,0,budget,reserve)},
+  ];
+  const baseline = setups[1].result;
+  return setups.map(({label,purchases,result},index) => {
+    const tax = customer ? taxComparison(customer,purchases,result) : [];
+    const taxByYear = new Map(tax.map(row => [row.year,row.delta]));
+    const activeMonths = new Map<number,number>();
+    for (const month of result.months) {
+      const year = Math.floor(month.key/12);
+      if (purchases.some(p => month.key >= monthKey(p.startMonth) && month.key < monthKey(p.startMonth)+600))
+        activeMonths.set(year,(activeMonths.get(year) ?? 0)+1);
+    }
+    const first = result.months[0].key;
+    let accumulated = 0, afterAccumulated = 0, invested = 0;
+    const years = Array.from({length:35},(_,i) => {
+      const months = result.months.slice(i*12,(i+1)*12);
+      const pre = months.reduce((sum,m) => sum + m.netOperations-m.payment-m.extra-m.fees,0);
+      const equity = months.reduce((sum,m) => sum+m.equity,0);
+      const incrementalTax = months.reduce((sum,m) => {
+        const year = Math.floor(m.key/12);
+        const active = purchases.some(p => m.key >= monthKey(p.startMonth) && m.key < monthKey(p.startMonth)+600);
+        return sum+(active ? (taxByYear.get(year) ?? 0)/(activeMonths.get(year) ?? 1) : 0);
+      },0);
+      accumulated += pre;
+      afterAccumulated += pre-incrementalTax;
+      invested += equity;
+      return {year:i+1,balance:months.at(-1)!.balance,pre,accumulated,
+        after:tax.length ? pre-incrementalTax : null,afterAccumulated:tax.length ? afterAccumulated : null,
+        capitalAfter:tax.length ? afterAccumulated-invested : null, capitalBefore:accumulated-invested};
+    });
+    const loan = purchases.reduce((sum,p)=>sum+(p.loan ?? 0),0);
+    return {label,result,years,loan,equity:result.months.reduce((sum,m)=>sum+m.equity,0),
+      monthly:firstYearPaymentsTotal(purchases),paymentMonths:Number.isFinite(result.lastPayoff) ? result.lastPayoff-first+1 : 0,
+      shortened:index===2 && Number.isFinite(baseline.lastPayoff) && Number.isFinite(result.lastPayoff) ? baseline.lastPayoff-result.lastPayoff : null,
+      interestSaved:index===2 ? baseline.interest-result.interest : null,
+      extra:result.months.reduce((sum,m)=>sum+m.extra,0)};
+  });
+}
+
+function firstYearPaymentsTotal(purchases: TaxPurchase[]) {
+  return purchases.reduce((sum,p)=>sum+firstYearPayments(p).reduce<number>((year,payment)=>year+(payment ?? 0),0),0)/12;
 }

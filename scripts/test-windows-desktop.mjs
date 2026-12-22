@@ -85,6 +85,8 @@ try {
     "現在賃料（月額・円）":"120000円","管理費（月額・円）":"8000円","修繕積立金（月額・円）":"10000円","固定資産税（年額・円）":"24000円"})){
     await draft.getByRole("textbox",{name:label,exact:true}).fill(value);
   }
+  await draft.getByLabel("顧客への販売価格（円）",{exact:true}).fill("24000000");
+  await draft.getByLabel("SBJの台帳評価額（円）").fill("12000000");
   await draft.getByLabel("原本と照合し、入力した項目を承認する").check();
   await page.getByRole("button",{name:"承認済み物件を台帳へ登録"}).click();
   const property=page.locator("#step-2 > fieldset");
@@ -110,6 +112,7 @@ try {
   const persisted=JSON.parse(snapshot);
   expect(persisted.managers[0].name).toBe("架空の管理会社");
   expect(persisted.listings[0].fileName).toBe("架空検証.pdf");
+  expect(persisted.listings[0].terms?.evaluations?.SBJ?.amount).toBe(12000000);
   expect(snapshot).not.toContain("6000000");
 
   // Validate render output in the native WebView while leaving the real Windows save dialog untouched.

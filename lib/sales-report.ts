@@ -1,3 +1,4 @@
+import type { purchaseRepaymentScenarios } from './sales-finance';
 import type { ReportSheet, Value } from "./proposal-report";
 import { monthKey, monthLabel, type compareRepayment } from "./repayment-strategy";
 
@@ -46,4 +47,25 @@ export function splitPrintSheets(sheets:ReportSheet[], orientation:"portrait"|"l
       rows:sheet.rows.map(row=>[row[0],...row.slice(1+index*5,6+index*5)]),
     }));
   });
+}
+
+export function purchaseScenarioSheets(cases: ReturnType<typeof purchaseRepaymentScenarios>, age: number | null) {
+  const comparison = salesSheet("返済比較",["方式","初期自己資金（円）","借入総額（円）","月額返済（円）","完済予定年月","完済時年齢",
+    "返済期間（月）","短縮期間（月）","総支払利息（円）","削減利息（円）","繰り上げ総額（円）","初年度税引後（円）","35年累積税引後（円）","35年税引後資金収支（円）"],
+  cases.map(c=>[c.label,c.equity,c.loan,c.monthly,c.paymentMonths ? monthLabel(c.result.lastPayoff) : "借入なし",
+    c.paymentMonths && age!=null ? age+(c.paymentMonths-1)/12 : null,c.paymentMonths,c.shortened,c.result.interest,c.interestSaved,c.extra,c.years[0].after,
+    c.years.at(-1)!.afterAccumulated,c.years.at(-1)!.capitalAfter]));
+  const tables=cases.map(c=>salesSheet(c.label,["経過年","期末残債（円）","年間税引前（円）","累積税引前（円）","年間税引後（円）",
+    "累積税引後（円）","初期資金控除後・税引前（円）","初期資金控除後・税引後（円）"],
+    c.years.map(y=>[y.year,y.balance,y.pre,y.accumulated,y.after,y.afterAccumulated,y.capitalBefore,y.capitalAfter])));
+  const metrics = [["ローン残債推移","balance"],["年間収支推移（税引前）","pre"],["累積収支推移（税引前）","accumulated"],
+    ["累積税引後収支推移","afterAccumulated"],["初期自己資金を控除した累積資金収支（税引前）","capitalBefore"],
+    ["初期自己資金を控除した累積資金収支（税引後）","capitalAfter"]] as const;
+  const charts=metrics.map(([label,key])=>{
+    const series=cases.flatMap(c=>c.years.every(y=>y[key]!=null) ? [{label:c.label,values:c.years.map(y=>y[key]!)}] : []);
+    const sheet=salesSheet(label,["経過年",...cases.map(c=>c.label)],cases[0].years.map((y,i)=>[y.year,...cases.map(c=>c.years[i][key])]));
+    if(series.length) { sheet.chart={label:label+"（円）",series}; sheet.pdfRows=1; }
+    return sheet;
+  });
+  return {comparison,tables,charts};
 }

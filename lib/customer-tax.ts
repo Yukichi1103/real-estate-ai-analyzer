@@ -11,7 +11,7 @@ export const taxYearRules = {
 } as const;
 const rules = taxYearRules[2026];
 export type TaxCustomer = {
-  salary: number; social: number; otherIncome: number; otherNational: number; otherLocal: number;
+  salary: number; salaryIncomeOverride?: number; social: number; otherIncome: number; otherNational: number; otherLocal: number;
   dependents: [number, number, number, number]; spouseIncome: number | null; spouseSenior: boolean;
   salaryReductionYear?: number; reducedSalary?: number;
 };
@@ -38,10 +38,19 @@ const spouseSpecial = [
   [1330000, [3, 2, 1], [3, 2, 1]],
 ] as const;
 
+export function estimateEmployeeSocial(salary: number, age: number | null) {
+  if (age != null && (age < 18 || age >= 70)) return null;
+  const monthly = salary / 12;
+  // Approximate regular wages only. Actual premiums use standard remuneration grades and bonuses.
+  const health = Math.min(1_390_000, Math.max(58_000, monthly));
+  const pension = Math.min(650_000, Math.max(88_000, monthly));
+  return Math.round((health * (0.0985 + 0.0023 + (age != null && age >= 40 && age < 65 ? 0.0162 : 0)) + pension * 0.183) * 6);
+}
+
 export function customerTax(customer: TaxCustomer, year: number, propertyIncome = 0, landInterest = 0) {
   const gross = customer.salaryReductionYear != null && year >= customer.salaryReductionYear
     ? customer.reducedSalary ?? customer.salary : customer.salary;
-  const salary = salaryIncome(gross);
+  const salary = gross === customer.salary ? customer.salaryIncomeOverride ?? salaryIncome(gross) : salaryIncome(gross);
   const excludedLoss = Math.min(Math.max(0, -propertyIncome), landInterest);
   const income = Math.max(0, salary + customer.otherIncome + propertyIncome + excludedLoss);
   const nationalBasic = rules.nationalBasic.find(([limit]) => income <= limit)?.[1] ?? 0;
