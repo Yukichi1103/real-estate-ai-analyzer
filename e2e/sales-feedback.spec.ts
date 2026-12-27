@@ -18,11 +18,12 @@ for(const format of ["text","scan","png","jpeg"] as const) test("販売図面の
   const fields:Record<string,{correct:number;missing:number;wrong:number}>={};
   for(const [index,fixture] of fixtures.entries()){
     const source=await context.newPage();
-    await source.setContent('<meta charset="utf-8"><style>body{background:white;font:25px Meiryo,sans-serif;line-height:1.7}main{display:inline-block;padding:18px}td{padding:1px 24px 1px 3px;border-bottom:1px solid #ddd}</style><main>'+fixture.html+'</main>');
+    await source.setViewportSize({width:900,height:700});
+    await source.setContent('<meta name="viewport" content="width=device-width, initial-scale=1"><meta charset="utf-8"><style>body{background:white;font:25px Meiryo,sans-serif;line-height:1.7}main{display:inline-block;padding:18px}td{padding:1px 24px 1px 3px;border-bottom:1px solid #ddd}</style><main>'+fixture.html+'</main>');
     let bytes= new Uint8Array();
     if(format==="text")bytes=Uint8Array.from(await source.pdf({format:"A4"}));
     else {
-      const raster=await source.locator("main").screenshot({type:format==="jpeg"?"jpeg":"png"});
+      const raster=await source.locator("main").screenshot({type:format==="jpeg"?"jpeg":"png",scale:"css"});
       if(format==="scan"){
         const pdf=await PDFDocument.create();
         const image=await pdf.embedPng(raster);
@@ -60,5 +61,8 @@ for(const format of ["text","scan","png","jpeg"] as const) test("販売図面の
     } else await draft.getByRole("button",{name:"この資料を除外"}).click();
   }
   console.log(JSON.stringify({format,project:info.project.name,...counts,fields}));
-  if(!process.env.FEEDBACK_BASELINE_URL && format==="text") expect(counts).toEqual({correct:13,missing:0,wrong:0});
+  if(!process.env.FEEDBACK_BASELINE_URL) {
+    if(format==="text") expect(counts).toEqual({correct:13,missing:0,wrong:0});
+    for(const key of ["salePrice","propertyTaxCombined","askingRent","managementFee","repairReserve"]) expect(fields[key]?.wrong ?? 0).toBe(0);
+  }
 });
