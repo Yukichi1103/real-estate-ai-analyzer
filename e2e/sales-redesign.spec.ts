@@ -96,6 +96,7 @@ test("販売図面を部屋別に記憶し、管理会社の登録・再呼出�
   page.once("dialog",(dialog)=>dialog.accept());
   await page.getByRole("button",{name:"物件・原本を削除"}).click();
   await expect(page.getByLabel("台帳から選択").first().locator("option")).toHaveText(["手入力","架空レジデンス 101"]);
+  await expect(page.locator("#step-2 > fieldset").nth(1).getByLabel("販売価格（円）",{exact:true})).toHaveValue("");
   await page.reload();
   await expect(page.getByLabel("台帳から選択").locator("option")).toHaveText(["手入力"]);
 });

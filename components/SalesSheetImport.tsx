@@ -12,7 +12,7 @@ import type { SaleTerms } from "@/lib/sale-terms";
 type Draft = {
   terms?: SaleTerms; managerId?: string; absent?: SheetKey[]; unresolvedOnly?: boolean;
   name: string; fields: SheetFields; candidates: ReturnType<typeof salesSheetCandidates>;
-  approved: boolean; error?: string;
+  approved: boolean; error?: string; unreadable?: boolean;
   file: File; pages: number; page: number; reviewed: Partial<Record<SheetKey, boolean>>;
   region?: SheetRegion; showOriginal?: boolean;
 };
@@ -27,7 +27,7 @@ export default function SalesSheetImport({ capacity, existing, onApply, onRegist
   const [drafts, setDrafts] = useState<Draft[]>([]);
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
-  const selected = drafts.filter((draft) => draft.approved || (draft.reviewed.propertyName && draft.reviewed.address));
+  const selected = drafts.filter((draft) => !draft.unreadable && (draft.approved || (draft.reviewed.propertyName && draft.reviewed.address)));
   const update = (index: number, patch: Partial<Draft>) => setDrafts((old) => old.map((draft, i) => i === index ? { ...draft, ...patch } : draft));
   const ingest = async (list: File[]) => {
     if (!list.length || busy) return;
@@ -56,7 +56,7 @@ export default function SalesSheetImport({ capacity, existing, onApply, onRegist
           error: ambiguous ? "複数の物件名・所在地・部屋番号候補があります。単一物件のファイルに分けるか、原本から該当物件の値のみ入力してください。" : undefined });
       } catch {
         results.push({ name: file.name, file, page: 1, pages: 1, fields: {}, candidates: {}, approved: false, reviewed: {},
-          error: "読み取れませんでした。形式・容量（20 MB）・PDFページ数（12ページ）を確認するか、原本を見て入力してください。" });
+          unreadable:true,error: "読み取れませんでした。形式・容量（20 MB）・PDFページ数（12ページ）を確認するか、原本を見て入力してください。" });
       }
     }
     setDrafts((old) => [...old, ...results]);
@@ -150,7 +150,7 @@ export default function SalesSheetImport({ capacity, existing, onApply, onRegist
           <option value="">資料記載の会社名と照合</option>{managers.map(m => <option key={m.id} value={m.id}>{m.name}</option>)}
         </select></label></>}
       <p>OCRの行スコアはエンジンの認識指標です。候補の正答確率を表しません。候補ボタンで原本のページを開き、位置を保持できた行を強調します。</p>
-      <label><input type="checkbox" checked={draft.approved} disabled={busy}
+      <label><input type="checkbox" checked={draft.approved} disabled={busy || draft.unreadable}
         onChange={(event) => update(index, { approved: event.currentTarget.checked, reviewed: event.currentTarget.checked ?
           Object.fromEntries(sheetKeys.filter(key => draft.fields[key]?.trim() && (draft.reviewed[key] || !numericSheetKeys.includes(key) || !sheetFieldIssue(key,draft.fields[key]!))).map(key => [key, true])) : {} })} />原本と照合し、入力した項目を承認する</label>
       <button type="button" disabled={busy} onClick={() => setDrafts((old) => old.filter((_, i) => i !== index))}>この資料を除外</button>

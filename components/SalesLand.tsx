@@ -9,13 +9,20 @@ import { isTauri, readDesktopLand } from "@/lib/desktop";
 let publicLand:Promise<(LandDataset|null)[]> | undefined;
 function loadPublicLand() {
   const prefix=process.env.NEXT_PUBLIC_BASE_PATH || "";
-  publicLand ??= Promise.all(["land-prices","land-survey"].map(async (name)=>{
+  const pending = publicLand ??= Promise.all(["land-prices","land-survey"].map(async (name)=>{
     if(isTauri()) {
       try {const cached=await readDesktopLand(name); if(cached)return cached;}catch{ /* bundled data remains available */ }
     }
-    try {const res=await fetch(prefix+"/data/"+name+".json"); return res.ok ? await res.json() as LandDataset : null;}catch{return null;}
+    try {
+      const res=await fetch(prefix+"/data/"+name+".json",{signal:AbortSignal.timeout(15000)});
+      if(!res.ok)return null;
+      const data=await res.json() as LandDataset;
+      return data && Array.isArray(data.points) && typeof data.dataset==="string" &&
+        typeof data.fetchedAt==="string" && typeof data.asOf==="string" && typeof data.attributionUrl==="string" ? data : null;
+    }catch{return null;}
   }));
-  return publicLand;
+  void pending.then(results=>{if(publicLand===pending && results.some(data=>data===null)) publicLand=undefined;});
+  return pending;
 }
 
 export default function SalesLand({ address, coordinates, onReport }: {
@@ -28,13 +35,14 @@ export default function SalesLand({ address, coordinates, onReport }: {
   const [refreshing,setRefreshing]=useState(false);
   const [status,setStatus]=useState("");
   useEffect(()=>setDesktop(isTauri()),[]);
+  const ready=datasets.length===2 && datasets.every(Boolean);
   useEffect(()=>{
     if (!address.trim() && !coordinates) return;
-    if (datasets.length) return;
+    if (ready) return;
     let live=true;
     void loadPublicLand().then((results)=>{if(live)setDatasets(results);});
     return ()=>{live=false;};
-  },[address,coordinates,datasets.length]);
+  },[address,coordinates,ready]);
   const results=useMemo(()=>datasets.flatMap((data,index)=>{
     if(!data) return [];
     const points=nearbyLand(data,address,radius,coordinates).slice(0,30);

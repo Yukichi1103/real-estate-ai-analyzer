@@ -16,11 +16,12 @@ const stamp = () => new Date().toISOString();
 const companyKey = (name: string) => name.normalize("NFKC").replace(/\s+/g, "").toLowerCase();
 export const listingLabel = (entry: SavedListing) => [entry.fields.propertyName, entry.fields.room].filter(Boolean).join(" ");
 
-export default function SalesLedger({ entries, setEntries, managers, setManagers, onRegistered, onUpdated, desktop }: {
+export default function SalesLedger({ entries, setEntries, managers, setManagers, onRegistered, onUpdated, onRemoved, desktop }: {
   entries: SavedListing[]; setEntries: (entries: SavedListing[]) => void;
   managers: ManagementCompany[]; setManagers: (managers: ManagementCompany[]) => void;
   onRegistered?: (entries:SavedListing[])=>void;
   onUpdated?: (entry:SavedListing)=>void;
+  onRemoved?: (id:string)=>void;
   desktop?:boolean;
 }) {
   const [query, setQuery] = useState("");
@@ -115,8 +116,8 @@ export default function SalesLedger({ entries, setEntries, managers, setManagers
         </div> : <div className="salesActions">
           <button type="button" onClick={() => setEditing(displayed)}>登録情報・原本を編集</button>
           <button type="button" onClick={() => {
-            if (!window.confirm("台帳からこの物件と原本を削除しますか？すでに試算へ入力した値は残ります。")) return;
-            setEntries(entries.filter((entry) => entry.id !== displayed.id)); setSelected(""); setNotice("物件と原本を削除しました。");
+            if (!window.confirm("台帳からこの物件と原本を削除しますか？選択中の試算からもこの物件を外します。")) return;
+            setEntries(entries.filter((entry) => entry.id !== displayed.id)); onRemoved?.(displayed.id); setSelected(""); setNotice("物件と原本を削除しました。");
           }}>物件・原本を削除</button>
         </div>}
         {!!displayed.absent?.length && <p>原本に記載なし（確認済み） {displayed.absent.map(key=>salesFieldLabels[key]).join("、")}</p>}

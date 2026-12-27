@@ -78,3 +78,18 @@ test.each([1,2,3])("%i戸で現金・入力期間の融資・繰り上げの元�
     expect(scenario.years[34].capitalBefore).toBeCloseTo(scenario.years[34].accumulated-equity);
   }
 });
+
+test.each(financingPlans)("%s の元利均等返済を独立式で照合",(_name,_bank,secondary)=>{
+ const main={loan:19_250_000,rate:2.73,years:35};
+ const supplement={loan:4_750_000,rate:4.19,years:12};
+ const loans=secondary?[main,supplement]:[main];
+ const model={...purchase,loan:loans.reduce((sum,loan)=>sum+loan.loan,0),loans};
+ const expected=loans.map(({loan,rate,years})=>{
+   const r=rate/1200;
+   return loan*r/(1-Math.pow(1+r,-years*12));
+ });
+ const result=compareRepayment([model],"通常",0,0);
+ expect(result.months[0].payment).toBeCloseTo(expected.reduce((a,b)=>a+b,0),6);
+ expect(result.interest).toBeCloseTo(loans.reduce((sum,loan,i)=>sum+expected[i]*loan.years*12-loan.loan,0),4);
+ expect(result.lastPayoff).toBe(monthKey(model.startMonth)+419);
+});

@@ -275,7 +275,7 @@ export default function SalesSimulator() {
       <DesktopWorkspace listings={entries} managers={managers} rent={storedRent} onRestore={(listings,companies,rents)=>{
         setEntries(listings);setManagers(companies);setStoredRent(rents);setSlots([emptySlot(),emptySlot(),emptySlot()]);setCount(1);
       }}/>
-      <SalesLedger desktop={desktop} entries={entries} setEntries={setEntries} onUpdated={saved=>setSlots(old=>old.map(slot=>slot.listingId===saved.id ? {
+      <SalesLedger desktop={desktop} entries={entries} setEntries={setEntries} onRemoved={id=>setSlots(old=>old.map(slot=>slot.listingId===id ? emptySlot() : slot))} onUpdated={saved=>setSlots(old=>old.map(slot=>slot.listingId===saved.id ? {
         ...slot,...fromListing(saved), plan:slot.plan, main:slot.main, secondary:slot.secondary, start:slot.start, costs:slot.costs,
         life:slot.life, building:slot.building, necessary:slot.necessary, landInterest:slot.landInterest, extras:slot.extras,
       } : slot))} managers={managers} setManagers={setManagers} onRegistered={added=>{
@@ -292,7 +292,7 @@ export default function SalesSimulator() {
         <div className="salesGrid"><label>台帳から選択<select value={entries.some((entry)=>entry.id===slot.listingId) ? slot.listingId : ""} onChange={(e)=>{
           const saved=entries.find((entry)=>entry.id===e.currentTarget.value);
           if (saved) update(i,fromListing(saved));
-          else update(i,{listingId:""});
+          else if (slots[i].listingId) update(i,emptySlot());
         }}><option value="">手入力</option>{entries.filter((entry)=>!shown.some((other,j)=>j!==i && other.slot.listingId===entry.id))
           .map((entry)=><option key={entry.id} value={entry.id}>{listingLabel(entry)}</option>)}</select></label>
           {(["propertyName","room","salePrice","currentRent","managementFee","repairReserve","propertyTax","propertyTaxCombined"] as const).map((key)=>propertyField(i,key))}

@@ -13,7 +13,7 @@ export default function SalesPrint({ sheets, internalSheet }: {sheets:ReportShee
   const [preview,setPreview]=useState(false);
   const [busy,setBusy]=useState(false);
   const [message,setMessage]=useState("");
-  const [ready,setReady]=useState<{url:string;name:string}|null>(null);
+  const [ready,setReady]=useState<{url:string;name:string;revision:string}|null>(null);
   const [desktop,setDesktop]=useState(false);
   useEffect(()=>setDesktop(isTauri()),[]);
   useEffect(()=>()=>{if(ready)URL.revokeObjectURL(ready.url);},[ready]);
@@ -21,13 +21,15 @@ export default function SalesPrint({ sheets, internalSheet }: {sheets:ReportShee
   const available=includeInternal && internalSheet ? [...sheets,internalSheet] : sheets;
   const chosen=available.filter(sheet=>!omitted.includes(sheet.title));
   const printable=splitPrintSheets(chosen,orientation);
+  const revision=JSON.stringify([orientation,chosen]);
+  const currentFile=ready?.revision===revision ? ready : null;
   async function download(format:"pdf"|"xlsx") {
     setBusy(true);setMessage("");
     try {
       const opts={type:format==="pdf"?"application/pdf":"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"};
       const bytes=format==="pdf" ? await createCustomerPdf(printable,orientation) : createProposalWorkbook(chosen,orientation);
       const url=URL.createObjectURL(new Blob([new Uint8Array(bytes).buffer],opts));
-      setReady({url,name:"投資試算."+format});
+      setReady({url,name:"投資試算."+format,revision});
     } catch {setMessage("帳票の出力に失敗しました。");}
     finally {setBusy(false);}
   }
@@ -39,11 +41,11 @@ export default function SalesPrint({ sheets, internalSheet }: {sheets:ReportShee
     }));
   }
   async function nativeSave() {
-    if(!ready || !window.confirm("架空情報だけを含む帳票をWindows端末に保存しますか？")) return;
+    if(!currentFile || !window.confirm("架空情報だけを含む帳票をWindows端末に保存しますか？")) return;
     setBusy(true);setMessage("");
     try {
-      const bytes=new Uint8Array(await (await fetch(ready.url)).arrayBuffer());
-      const saved=await saveDesktopFile(ready.name.endsWith(".pdf")?"pdf":"xlsx",bytes);
+      const bytes=new Uint8Array(await (await fetch(currentFile.url)).arrayBuffer());
+      const saved=await saveDesktopFile(currentFile.name.endsWith(".pdf")?"pdf":"xlsx",bytes);
       setMessage(saved?"ファイルを保存しました。":"保存を取り消しました。");
     } catch {setMessage("ファイルを保存できませんでした。");}
     finally {setBusy(false);}
@@ -64,8 +66,8 @@ export default function SalesPrint({ sheets, internalSheet }: {sheets:ReportShee
         <button type="button" disabled={!chosen.length||busy} onClick={()=>void download("xlsx")}>Excel出力</button>
       </div>
       {message && <p role="status">{message}</p>}
-      {ready && <p>{desktop ? <button type="button" disabled={busy} onClick={()=>void nativeSave()}>生成したファイルを保存</button> :
-        <a href={ready.url} download={ready.name}>生成したファイルを保存</a>}</p>}
+      {currentFile && <p>{desktop ? <button type="button" disabled={busy} onClick={()=>void nativeSave()}>生成したファイルを保存</button> :
+        <a href={currentFile.url} download={currentFile.name}>生成したファイルを保存</a>}</p>}
     </div>
     {preview && <article className="salesPrintReport" aria-label="印刷用の分析結果">
       <style>{`@page { size: A4 ${orientation}; margin: 13mm 10mm 15mm; @bottom-center { content: counter(page) " / " counter(pages); } }`}</style>

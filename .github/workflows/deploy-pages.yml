@@ -28,6 +28,29 @@ jobs:
         env:
           NEXT_PUBLIC_BASE_PATH: /${{ github.event.repository.name }}
         run: npm run build
+      - name: Install browser for PC and mobile checks
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y fonts-noto-cjk
+          npx playwright install --with-deps chromium
+      - name: Verify the static export in PC and mobile browsers
+        env:
+          PLAYWRIGHT_PUBLIC_URL: http://127.0.0.1:3175/${{ github.event.repository.name }}/
+          PLAYWRIGHT_CHANNEL: chromium
+        run: |
+          mkdir -p "$RUNNER_TEMP/pages-smoke"
+          ln -s "$PWD/out" "$RUNNER_TEMP/pages-smoke/${{ github.event.repository.name }}"
+          python -m http.server 3175 --bind 127.0.0.1 --directory "$RUNNER_TEMP/pages-smoke" &
+          server_pid=$!
+          trap 'kill "$server_pid"' EXIT
+          curl --fail --retry 5 --retry-connrefused --silent "$PLAYWRIGHT_PUBLIC_URL" --output /dev/null
+          npx playwright test --config=playwright.public.config.ts --workers=2 sales-quality sales-redesign --grep-invert 'PDF・JPEG・PNGはブラウザ内で原本を取り込める'
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: pages-test-results
+          path: test-results/
+          if-no-files-found: ignore
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with: { path: out }

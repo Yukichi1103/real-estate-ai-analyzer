@@ -1,16 +1,18 @@
 import { test, expect } from "@playwright/test";
+import { strToU8, zipSync } from "fflate";
 import { PDFDocument } from "pdf-lib";
 import { candidateValueKey, type SheetKey } from "../lib/sales-sheet";
 
 const fixtures: {html:string; expected: [SheetKey,string,string][]}[]=[
-  {html:"<div>物件名：架空中央</div><div>住戸番号：305</div><div>売買価格：2780万円</div><div>所在地：東京都千代田区架空1</div><div>固都税：60000円</div><div>管理費：7000円</div><div>募集家賃：90000円</div>",
+  {html:"<div>物件名：架空中央</div><div>住戸番号：305</div><div>売買価格：2780万円</div><div>所在地：東京都千代田区架空1</div><div>固都税：60000円</div><div>管理費：7000円</div><div>募集家賃：90000円</div><div>固定資産税：50000円</div><div>アクセス：架空駅 駅歩5分</div><div>間取り：1LDK</div><div>管理委託先：架空管理</div>",
     expected:[["propertyName","物件名","架空中央"],["room","部屋番号","305"],["salePrice","販売価格（円）","2780万円"],["address","所在地","東京都千代田区架空1"],
-      ["propertyTaxCombined","固定資産税・都市計画税合計（年額・円）","60000円"],["managementFee","管理費（月額・円）","7000円"],["askingRent","募集賃料（月額・円）","90000円"]]},
-  {html:"<table><tr><td>物件名</td><td>架空北棟</td></tr><tr><td>販売価格</td><td>1980万円</td></tr><tr><td>専有面積</td><td>38.1㎡</td></tr><tr><td>竣工年月</td><td>平成20年5月</td></tr><tr><td>修繕積立金</td><td>8500円</td></tr><tr><td>所在地</td><td>東京都北区架空2</td></tr></table>",
-    expected:[["propertyName","物件名","架空北棟"],["salePrice","販売価格（円）","1980万円"],["exclusiveArea","専有面積（㎡）","38.1m2"],["builtDate","築年月","平成20年5月"],["repairReserve","修繕積立金（月額・円）","8500円"],["address","所在地","東京都北区架空2"]]},
+      ["propertyTaxCombined","固定資産税・都市計画税合計（年額・円）","60000円"],["managementFee","管理費（月額・円）","7000円"],["askingRent","募集賃料（月額・円）","90000円"],["propertyTax","固定資産税（年額・円）","50000円"],
+      ["nearestStation","最寄り駅","架空駅"],["walkMinutes","駅徒歩（分）","5分"],["layout","間取り","1LDK"],["managementCompany","管理会社","架空管理"]]},
+  {html:"<table><tr><td>物件名</td><td>架空北棟</td></tr><tr><td>販売価格</td><td>1980万円</td></tr><tr><td>専有面積</td><td>38.1㎡</td></tr><tr><td>竣工年月</td><td>平成20年5月</td></tr><tr><td>修繕積立金</td><td>8500円</td></tr><tr><td>所在地</td><td>東京都北区架空2</td></tr><tr><td>建物構造</td><td>RC造</td></tr><tr><td>現況賃料</td><td>80000円</td></tr></table>",
+    expected:[["propertyName","物件名","架空北棟"],["salePrice","販売価格（円）","1980万円"],["exclusiveArea","専有面積（㎡）","38.1m2"],["builtDate","築年月","平成20年5月"],["repairReserve","修繕積立金（月額・円）","8500円"],["address","所在地","東京都北区架空2"],["structure","構造","RC造"],["currentRent","現在賃料（月額・円）","80000円"]]},
 ];
 
-for(const format of ["text","scan","png","jpeg"] as const) test("販売図面の項目別測定 "+format,async({page,context},info)=>{
+for(const format of ["text","scan","png","jpeg","xlsx"] as const) test("販売図面の項目別測定 "+format,async({page,context},info)=>{
   test.setTimeout(180000);
   await page.goto(process.env.FEEDBACK_BASELINE_URL ?? "./");
   await page.getByText("販売図面から購入物件を追加",{exact:true}).click();
@@ -22,7 +24,14 @@ for(const format of ["text","scan","png","jpeg"] as const) test("販売図面の
     await source.setContent('<meta name="viewport" content="width=device-width, initial-scale=1"><meta charset="utf-8"><style>body{background:white;font:25px Meiryo,sans-serif;line-height:1.7}main{display:inline-block;padding:18px}td{padding:1px 24px 1px 3px;border-bottom:1px solid #ddd}</style><main>'+fixture.html+'</main>');
     let bytes= new Uint8Array();
     if(format==="text")bytes=Uint8Array.from(await source.pdf({format:"A4"}));
-    else {
+    else if(format==="xlsx"){
+      const rows=await source.locator("main").evaluate(root=>root.querySelector("table")
+        ? Array.from(root.querySelectorAll("tr"),r=>Array.from(r.cells,c=>c.textContent ?? ""))
+        : Array.from(root.children,r=>(r.textContent ?? "").split("：")));
+      const cells=rows.map((row,i)=>"<row>"+row.map((value,j)=>
+        '<c r="'+String.fromCharCode(65+j)+(i+1)+'" t="inlineStr"><is><t>'+value+'</t></is></c>').join("")+"</row>").join("");
+      bytes=Uint8Array.from(zipSync({"xl/worksheets/sheet1.xml":strToU8("<worksheet><sheetData>"+cells+"</sheetData></worksheet>")}));
+    }else {
       const raster=await source.locator("main").screenshot({type:format==="jpeg"?"jpeg":"png",scale:"css"});
       if(format==="scan"){
         const pdf=await PDFDocument.create();
@@ -62,7 +71,7 @@ for(const format of ["text","scan","png","jpeg"] as const) test("販売図面の
   }
   console.log(JSON.stringify({format,project:info.project.name,...counts,fields}));
   if(!process.env.FEEDBACK_BASELINE_URL) {
-    if(format==="text") expect(counts).toEqual({correct:13,missing:0,wrong:0});
+    if(format==="text" || format==="xlsx") expect(counts).toEqual({correct:20,missing:0,wrong:0});
     for(const key of ["salePrice","propertyTaxCombined","askingRent","managementFee","repairReserve"]) expect(fields[key]?.wrong ?? 0).toBe(0);
   }
 });
