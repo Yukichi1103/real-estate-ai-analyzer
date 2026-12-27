@@ -57,7 +57,7 @@ test("通常返済の利息と税務の物件集計に補完融資を含める",
   expect(tax[0].interest).toBeCloseTo(base.months.slice(0,12).reduce((sum,row)=>sum+row.interestByProperty[0],0));
 });
 
-test.each([1,2,3])("%i戸で現金・35年・繰り上げの元利と35年資金収支を比較", count=>{
+test.each([1,2,3])("%i戸で現金・入力期間の融資・繰り上げの元利と35年資金収支を比較", count=>{
   const properties=Array.from({length:count},(_,i):TaxPurchase=>({
     ...purchase,startMonth:i===0?"2027-01":"2027-07",
     loans:[{loan:1_200_000,rate:2,years:10,extras:[{month:"2028-01",amount:500_000,repeat:"一回"}]},
@@ -68,8 +68,8 @@ test.each([1,2,3])("%i戸で現金・35年・繰り上げの元利と35年資金
   expect(cash.monthly).toBe(0);
   expect(cash.result.interest).toBe(0);
   expect(cash.equity-standard.equity).toBe(1_500_000*count);
-  expect(standard.result.states[0].loans.map(l=>l.term)).toEqual([420,36]);
-  expect(early.result.states[0].loans.map(l=>l.term)).toEqual([420,36]);
+  expect(standard.result.states[0].loans.map(l=>l.term)).toEqual([120,36]);
+  expect(early.result.states[0].loans.map(l=>l.term)).toEqual([120,36]);
   expect(early.extra).toBeGreaterThan(0);
   expect(early.interestSaved).toBeGreaterThan(0);
   for (const scenario of [cash,standard,early]) {

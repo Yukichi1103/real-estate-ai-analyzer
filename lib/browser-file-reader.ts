@@ -49,7 +49,7 @@ export async function openLocalPdf(buffer:ArrayBuffer){
 
 export async function readPdfPages(buffer:ArrayBuffer, tableRows=false,
  scan?: (page:import("pdfjs-dist").PDFPageProxy, index:number)=>Promise<SheetPage[]>,
- maxPages=Infinity){
+ maxPages=Infinity, needsOcr?: (embedded:SheetPage)=>boolean){
  const task=await openLocalPdf(buffer);
  try {
  const doc=await task.promise;
@@ -59,19 +59,23 @@ export async function readPdfPages(buffer:ArrayBuffer, tableRows=false,
   const page=await doc.getPage(i),content=await page.getTextContent();
   const location=i+" ページ";
   const flat=content.items.map(item=>("str" in item?item.str:"")).join(" ");
-  if(scan && !/\p{L}/u.test(flat)){pages.push(...await scan(page,i));continue;}
+  if(scan && !/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u.test(flat) && flat.trim().length<80){pages.push(...await scan(page,i));continue;}
   if(!tableRows){pages.push({text:flat,location});continue;}
   const lines=new Map<number,{x:number;right:number;text:string}[]>();
   for(const item of content.items){
    if(!("str" in item)||!item.str.trim())continue;
-   const y=Math.round(item.transform[5]),line=lines.get(y)??[];
+   const rounded=Math.round(item.transform[5]);
+   const y=scan ? [...lines.keys()].find(key=>Math.abs(key-rounded)<=2) ?? rounded : rounded;
+   const line=lines.get(y)??[];
    line.push({x:item.transform[4],right:item.transform[4]+item.width,text:scan?item.str:item.str.trim()});lines.set(y,line);
   }
-  pages.push({text:[...lines].sort(([a],[b])=>b-a).map(([,line])=>{
+  const embedded={text:[...lines].sort(([a],[b])=>b-a).map(([,line])=>{
    const cells=line.sort((a,b)=>a.x-b.x);
    return scan ? cells.map((cell,index)=> (index>0 && cell.x-cells[index-1].right>8 ? " | " : "") + cell.text).join("")
     : cells.map(cell=>cell.text).join(" | ");
-  }).join("\n"),location});
+  }).join("\n"),location};
+  pages.push(embedded);
+  if (scan && needsOcr?.(embedded)) pages.push(...await scan(page,i));
  }
  return pages;
  } finally {

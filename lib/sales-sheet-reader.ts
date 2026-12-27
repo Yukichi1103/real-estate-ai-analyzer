@@ -4,6 +4,9 @@ import { prepareSalesImage } from "./sales-ocr-image";
 import type { PSM } from "tesseract.js";
 
 const retryLabels = {
+  address: /所在地|住所/,
+  propertyTax: /固定資産税/,
+  propertyTaxCombined: /固都税|都市計画税/,
   exclusiveArea: /専有|面積/,
   builtDate: /築|竣工|^.{1,2}年月\s*[:・|].*\d{4}\s*年/,
   salePrice: /価[格各]|売価/,
@@ -75,7 +78,7 @@ export async function readSalesSheet(file: File, progress: (message: string) => 
       const primary = await recognize(prepared.canvas, PSM.SINGLE_BLOCK, "補正・行", true);
       const reference = await recognize(canvas, PSM.AUTO, "原画像・自動", true);
       const candidates = salesSheetCandidates([primary, reference]);
-      const core = ["exclusiveArea", "builtDate", "salePrice", "currentRent", "managementFee", "repairReserve"] as const;
+      const core=Object.keys(retryLabels) as (keyof typeof retryLabels)[];
       const missing = core.filter((key) => !candidates[key]?.length);
       const regions = primary.lines;
       if (prepared.rotated) primary.lines = regions?.map((line) => ({ ...line, region: undefined }));
@@ -129,7 +132,10 @@ export async function readSalesSheet(file: File, progress: (message: string) => 
       } finally {
         canvas.width = canvas.height = 0;
       }
-    }, 12);
+    }, 12, embedded => {
+      const fields=salesSheetCandidates([embedded]);
+      return !fields.propertyName?.length && !fields.address?.length && !fields.salePrice?.length;
+    });
     const image = await createImageBitmap(file);
     const canvas = document.createElement("canvas");
     try {

@@ -65,12 +65,11 @@ export function taxComparison(customer: TaxCustomer, properties: TaxPurchase[], 
 
 export function purchaseRepaymentScenarios(purchases: TaxPurchase[], customer: TaxCustomer | null, budget: number) {
   const capital = purchases.map(p => ({...p, loan:0, loans:[]}));
-  const financed = purchases.map(p => ({...p, loans:p.loans?.map((loan,i) =>
-    i === 0 && loan.loan ? {...loan,years:35} : loan)}));
+  const financed = purchases;
   const reserve = customer && financed.every(p => p.tax) ? conservativeTaxReserve(customer,financed) : undefined;
   const setups = [
     {label:"全額自己資金",purchases:capital,result:compareRepayment(capital,"通常",0,0)},
-    {label:"35年ローン",purchases:financed,result:compareRepayment(financed,"通常",0,0)},
+    {label:"繰り上げ返済なし",purchases:financed,result:compareRepayment(financed,"通常",0,0)},
     {label:"繰り上げ返済あり",purchases:financed,result:compareRepayment(financed,"任意",0,0,budget,reserve)},
   ];
   const baseline = setups[1].result;

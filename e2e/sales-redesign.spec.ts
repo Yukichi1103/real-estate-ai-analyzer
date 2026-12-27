@@ -58,6 +58,10 @@ test("営業画面に指定の7項目と8融資枠だけを表示し、3戸の�
   }
   const tax=page.locator("#step-7").getByRole("row",{name:/3戸/});
   await expect(tax.getByRole("cell").last()).not.toHaveText("算定不能");
+  const beforeTaxChange=await tax.getByRole("cell").last().textContent();
+  await page.getByLabel("年収（円）",{exact:true}).fill("12000000");
+  await expect(tax.getByRole("cell").last()).not.toHaveText(beforeTaxChange!);
+  await expect(cf.getByRole("cell").last()).toHaveText("170,000円");
   expect(await page.evaluate(()=>document.documentElement.scrollWidth-document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
 });
 
@@ -183,7 +187,7 @@ test("販売図面から直接試算し、公示・地価調査とA4のPDF・Exc
   await expect(controls.getByLabel("社内用の金融機関評価を出力に含める")).not.toBeChecked();
   await expect(controls.getByLabel("金融機関評価（社内用）",{exact:true})).toHaveCount(0);
   await expect(controls.getByLabel("全額自己資金",{exact:true})).toBeVisible();
-  await expect(controls.getByLabel("35年ローン",{exact:true})).toBeVisible();
+  await expect(controls.getByLabel("繰り上げ返済なし",{exact:true})).toBeVisible();
   const checks=controls.locator("fieldset").getByRole("checkbox");
   for(const check of await checks.all()) await check.uncheck();
   await controls.getByLabel("繰り上げ返済",{exact:true}).check();
@@ -228,7 +232,7 @@ test("販売図面から直接試算し、公示・地価調査とA4のPDF・Exc
     const bytes=await workbookLink.evaluate(async (a)=>Array.from(new Uint8Array(await (await fetch((a as HTMLAnchorElement).href)).arrayBuffer())));
     return Object.values(unzipSync(Uint8Array.from(bytes))).map(bytes=>strFromU8(bytes)).join("\n");
   };
-  await expect.poll(exportParts).toContain("35年ローン");
+  await expect.poll(exportParts).toContain("繰り上げ返済なし");
   expect(await exportParts()).not.toContain("社内検証メモ");
   await controls.getByLabel("社内用の金融機関評価を出力に含める").check();
   await expect(workbookLink).toHaveCount(0);
@@ -237,4 +241,37 @@ test("販売図面から直接試算し、公示・地価調査とA4のPDF・Exc
   const downloadEvent=page.waitForEvent("download",{timeout:12000});
   await controls.getByRole("link",{name:"生成したファイルを保存"}).click();
   expect((await downloadEvent).suggestedFilename()).toBe("投資試算.xlsx");
+});
+
+test("融資条件を端末内で読み込み、年齢・築年月・補完ごとに再計算して固定する",async({page})=>{
+  await page.goto("./");
+  await page.getByText("金融機関マスター・判定設定",{exact:true}).click();
+  const terms={rate:1.1,maxYears:33,payoffAge:77,buildingLimit:58,checked:"2026-02-01",effective:"",notes:"架空条件"};
+  await page.getByLabel("条件ファイルを読み込む").setInputFiles({
+    name:"synthetic-lenders.json",mimeType:"application/json",buffer:Buffer.from(JSON.stringify({
+      version:1,ageRule:"elapsed",buildingRule:"elapsed",exclusivePayoffAge:false,
+      lenders:{SBJ:terms,アプラス:{...terms,rate:1.2,maxYears:15,buildingLimit:null}},
+    })),
+  });
+  await page.getByLabel("最初の購入時の年齢").fill("45");
+  await page.getByLabel("購入年月").fill("2027-04");
+  await page.getByText("物件詳細・家賃の比較条件",{exact:true}).click();
+  await page.getByLabel("築年月",{exact:true}).fill("1990年4月");
+  await page.getByLabel("金融機関",{exact:true}).selectOption("1");
+  const primary=page.getByRole("group",{name:"SBJの主融資"});
+  const secondary=page.getByRole("group",{name:"アプラスの補完融資"});
+  await expect(primary.getByLabel("年利（%）")).toHaveAttribute("placeholder","1.1");
+  await expect(primary.getByLabel("融資期間（年）")).toHaveAttribute("placeholder","21");
+  await expect(secondary.getByLabel("融資期間（年）")).toHaveAttribute("placeholder","15");
+  await page.getByLabel("最初の購入時の年齢").fill("67");
+  await expect(primary.getByLabel("融資期間（年）")).toHaveAttribute("placeholder","10");
+  await expect(secondary.getByLabel("融資期間（年）")).toHaveAttribute("placeholder","10");
+  await page.getByRole("button",{name:"この試算のマスター条件を固定"}).click();
+  await page.getByLabel("基準金利（%）").fill("2.2");
+  await expect(primary.getByLabel("年利（%）")).toHaveAttribute("placeholder","1.1");
+  await page.getByRole("button",{name:"条件の固定を解除"}).click();
+  await expect(primary.getByLabel("年利（%）")).toHaveAttribute("placeholder","2.2");
+  await page.getByLabel("最初の購入時の年齢").fill("77");
+  await expect(primary.getByText("期間条件外",{exact:false})).toBeVisible();
+  await expect(primary.getByLabel("融資期間（年）")).not.toHaveAttribute("placeholder","10");
 });

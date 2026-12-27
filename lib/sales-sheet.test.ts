@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 import { candidateValueKey, salesSheetCandidates, sheetBuiltYear, sheetFieldIssue, sheetIdentity, sheetNumber } from "./sales-sheet";
 
-test("出典ページ付きで候補を残し、推定額・期間の異なる金額を入力候補にしない", () => {
+test("出典ページ付きで候補を残し、推定額を除外し、明示された年間費用を月額に換算する", () => {
   const fields = salesSheetCandidates([
     { location: "1 ページ", text: "物件名 | 匿名住戸\n販売価格（万円） | ３，２００\n現況賃料 | 90,000円\n固定資産税（概算） | 48,000円\n修繕積立金 | 年間 24,000円" },
     { location: "2 ページ", text: "現況賃料：85,000円\n専有面積：５０㎡\n管理費：0円", ocr: true, confidence: 93 },
@@ -9,7 +9,7 @@ test("出典ページ付きで候補を残し、推定額・期間の異なる�
   expect(sheetNumber("salePrice", fields.salePrice?.[0].value)).toBe(32_000_000);
   expect(fields.currentRent?.map(({ location }) => location)).toEqual(["1 ページ", "2 ページ"]);
   expect(fields.propertyTax).toBeUndefined();
-  expect(fields.repairReserve).toBeUndefined();
+  expect(sheetNumber("repairReserve", fields.repairReserve?.[0].value)).toBe(2000);
   expect(sheetNumber("exclusiveArea", fields.exclusiveArea?.[0].value)).toBe(50);
   expect(sheetNumber("managementFee", fields.managementFee?.[0].value)).toBe(0);
 });

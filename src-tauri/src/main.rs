@@ -12,7 +12,8 @@ const LAND_ORIGIN: &str = "https://yukichi1103.github.io/real-estate-ai-analyzer
 const ALLOWED_FIELDS: &[&str] = &[
     "propertyName","room","address","nearestStation","walkMinutes","salePrice","currentRent",
     "askingRent","managementFee","managementCompany","repairReserve","exclusiveArea","builtDate",
-    "layout","structure","buildingShare","landShare","propertyTax",
+    "layout","structure","buildingShare","landShare","propertyTax","propertyTaxCombined",
+    "annualTaxUnspecified","wallArea","insideArea","builtAge",
 ];
 
 fn data_path(app: &AppHandle, name: &str) -> Result<PathBuf, String> {
@@ -58,11 +59,17 @@ fn valid_workspace(raw: &str) -> Result<(), String> {
     let managers = state["managers"].as_array().ok_or_else(invalid)?;
     if listings.len() > 100 || managers.len() > 500 { return Err(invalid()); }
     for listing in listings {
-        if !fields_only(listing, &["id","fields","fileName","fileType","fileBytes","pages","managerId","registered","updated","terms"]) ||
+        if !fields_only(listing, &["id","fields","fileName","fileType","fileBytes","pages","managerId","registered","updated","terms","absent"]) ||
             !fields_only(&listing["fields"], ALLOWED_FIELDS) ||
             !listing["fields"].as_object().unwrap().values().all(|v| text(v, 1000)) ||
             !["id","fileName","fileType","managerId","registered","updated"].iter().all(|key| text(&listing[*key], 512)) ||
             !matches!(listing["pages"].as_u64(), Some(1..=12)) { return Err(invalid()); }
+        if let Some(absent) = listing.get("absent") {
+            if !absent.as_array().is_some_and(|items| items.len() <= ALLOWED_FIELDS.len() &&
+                items.iter().all(|key| key.as_str().is_some_and(|key| ALLOWED_FIELDS.contains(&key)))) {
+                return Err(invalid());
+            }
+        }
         if let Some(terms) = listing.get("terms") {
             let yen = |value: &Value| value.as_u64().is_some_and(|amount| amount <= 9_007_199_254_740_991);
             if !fields_only(terms, &["price","evaluations","notes"]) ||
