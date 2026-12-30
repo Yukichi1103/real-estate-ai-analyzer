@@ -5,7 +5,7 @@ on:
   workflow_dispatch:
     inputs:
       publish:
-        description: Publish the verified build to GitHub Releases
+        description: Publish the verified build as a GitHub prerelease
         type: boolean
         default: false
 permissions:
@@ -104,4 +104,4 @@ jobs:
           $files = @(Get-ChildItem -LiteralPath dist-windows -File | ForEach-Object FullName)
           $version = (Get-Content src-tauri/tauri.conf.json -Raw | ConvertFrom-Json).version
           $tag = "windows-v$version"
-          gh release create $tag @files --target $env:GITHUB_SHA --title "Real Estate AI Analyzer for Windows $tag" --notes-file docs/windows-release.md
+          gh release create $tag @files --target $env:GITHUB_SHA --prerelease --title "Real Estate AI Analyzer for Windows $tag Preview" --notes-file docs/windows-release.md
