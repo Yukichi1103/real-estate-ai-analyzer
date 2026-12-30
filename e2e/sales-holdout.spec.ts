@@ -70,7 +70,11 @@ for(const [formatIndex,format] of formats.entries()) for(let style=0;style<4;sty
       const actual=await draft.getByRole("textbox",{name:r.label,exact:true}).inputValue();
       fields[r.key]=!actual?"missing":candidateValueKey(r.key,actual)===candidateValueKey(r.key,r.value)?"correct":"wrong";
     }
-    console.log(JSON.stringify({format,style,project:info.project.name,ms:Math.round(performance.now()-start),fields}));
+    const elapsed=Math.round(performance.now()-start);
+    const usedJsHeapBytes=await page.evaluate(()=>
+      (performance as Performance & {memory?:{usedJSHeapSize:number}}).memory?.usedJSHeapSize ?? null);
+    console.log(JSON.stringify({format,style,project:info.project.name,ms:elapsed,usedJsHeapBytes,fields}));
     await expect(page.getByRole("button",{name:"承認済み物件を台帳へ登録"})).toBeDisabled();
+    if(format==="text" && style===2 && !process.env.OCR_BASELINE) expect(Object.values(fields)).toEqual(Array(10).fill("correct"));
   });
 }

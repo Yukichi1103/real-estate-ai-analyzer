@@ -64,10 +64,14 @@ export async function readPdfPages(buffer:ArrayBuffer, tableRows=false,
   const lines=new Map<number,{x:number;right:number;text:string}[]>();
   for(const item of content.items){
    if(!("str" in item)||!item.str.trim())continue;
-   const rounded=Math.round(item.transform[5]);
+   const [a,b,,,left,baseline]=item.transform;
+   const angle=Math.atan2(b,a);
+   const straighten=scan && Math.abs(angle)<=Math.PI/18;
+   const x= straighten ? left*Math.cos(angle)+baseline*Math.sin(angle) : left;
+   const rounded=Math.round(straighten ? baseline*Math.cos(angle)-left*Math.sin(angle) : baseline);
    const y=scan ? [...lines.keys()].find(key=>Math.abs(key-rounded)<=2) ?? rounded : rounded;
    const line=lines.get(y)??[];
-   line.push({x:item.transform[4],right:item.transform[4]+item.width,text:scan?item.str:item.str.trim()});lines.set(y,line);
+   line.push({x,right:x+item.width,text:scan?item.str:item.str.trim()});lines.set(y,line);
   }
   const embedded={text:[...lines].sort(([a],[b])=>b-a).map(([,line])=>{
    const cells=line.sort((a,b)=>a.x-b.x);
