@@ -80,7 +80,7 @@ jobs:
             if ($setup.ExitCode -ne 0) { throw "WebView2 installation exited $($setup.ExitCode)." }
           }
           Get-ChildItem -LiteralPath "${env:ProgramFiles(x86)}\Microsoft\EdgeWebView\Application" -Name
-          node scripts/test-windows-desktop.mjs windows-qa/RealEstateAIAnalyzer.exe
+          ./scripts/run-windows-desktop-qa.ps1
       - name: Upload distributables
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v4
