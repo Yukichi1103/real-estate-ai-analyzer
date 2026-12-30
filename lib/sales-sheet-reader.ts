@@ -1,10 +1,14 @@
 import { openLocalPdf, readPdfPages, readSpreadsheetSheets } from "./browser-file-reader";
-import { salesSheetCandidates, type SheetPage, type SheetRegion } from "./sales-sheet";
+import { salesSheetCandidates, sheetKeys, type SheetPage, type SheetRegion } from "./sales-sheet";
 import { prepareSalesImage } from "./sales-ocr-image";
 import type { PSM } from "tesseract.js";
 
 const retryLabels = {
+  propertyName: /物件名|建物名|名称/,
+  room: /部屋|住戸|号室/,
   address: /所在地|住所/,
+  nearestStation: /最寄|交通|アクセス/,
+  managementCompany: /管理会社|委託先/,
   propertyTax: /固定資産税/,
   propertyTaxCombined: /固都税|都市計画税/,
   exclusiveArea: /専有|面積/,
@@ -128,7 +132,23 @@ export async function readSalesSheet(file: File, progress: (message: string) => 
       canvas.height = Math.ceil(viewport.height);
       try {
         await page.render({ canvas, viewport, background: "#ffffff" }).promise;
-        return await ocr(canvas, index + " ページ");
+        const location=index+" ページ";
+        const primary=await ocr(canvas,location);
+        const candidates=salesSheetCandidates(primary);
+        const core=["propertyName","address","salePrice","exclusiveArea"] as const;
+        if (viewport.scale<=1.4 || core.every(key=>candidates[key]?.length)) return primary;
+        // Interpolating a raster scan to three times its source size can erase small glyph edges.
+        // A second rendering at a different scale supplies candidates only for missing fields.
+        const missing=sheetKeys.filter(key=>!candidates[key]?.length);
+        const reduced=page.getViewport({scale:Math.min(1.35,viewport.scale*.7)});
+        canvas.width=Math.ceil(reduced.width);
+        canvas.height=Math.ceil(reduced.height);
+        await page.render({canvas,viewport:reduced,background:"#ffffff"}).promise;
+        const fallback=(await ocr(canvas,location)).flatMap(page=>{
+          const keys=missing.filter(key=>!page.onlyKeys || page.onlyKeys.includes(key));
+          return keys.length ? [{...page,onlyKeys:keys}] : [];
+        });
+        return [...primary,...fallback];
       } finally {
         canvas.width = canvas.height = 0;
       }

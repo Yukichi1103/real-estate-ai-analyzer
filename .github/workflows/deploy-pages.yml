@@ -22,12 +22,15 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: 24, cache: npm }
       - run: npm ci
+      - run: npm audit --audit-level=high
       - run: npm test
       - run: npm run typecheck
       - name: Build static site
         env:
           NEXT_PUBLIC_BASE_PATH: /${{ github.event.repository.name }}
         run: npm run build
+      - name: Check static output for private config and credentials
+        run: node scripts/check-public-assets.mjs
       - name: Install browser for PC and mobile checks
         run: |
           sudo apt-get update

@@ -32,6 +32,7 @@ export function unpackDemo(raw:string) {
 
 export const loadDemo=()=>invoke<string|null>("load_demo_workspace");
 export const saveDemo=(raw:string)=>invoke<void>("save_demo_workspace",{raw});
+export const restoreDemo=(raw:string)=>invoke<string>("restore_demo_workspace",{raw});
 export const deleteDemo=()=>invoke<void>("delete_demo_workspace");
 export const saveDesktopFile=(kind:"backup"|"pdf"|"xlsx",bytes:Uint8Array)=>invoke<boolean>("save_desktop_file",{kind,encoded:encode(bytes)});
 export const printDesktopPage=()=>invoke<void>("print_desktop_page");

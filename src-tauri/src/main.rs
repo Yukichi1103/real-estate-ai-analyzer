@@ -1,5 +1,42 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+#[cfg(windows)]
+mod windows_protection;
+
+const PROTECTED_PREFIX: &str = "REA-DPAPI-1\n";
+const PROTECTED_LIMIT: usize = 110 * 1024 * 1024;
+
+fn encode_workspace(raw: &str) -> Result<String, String> {
+    valid_workspace(raw)?;
+    #[cfg(windows)]
+    {
+        let encrypted = windows_protection::protect(raw.as_bytes())?;
+        return Ok(format!("{PROTECTED_PREFIX}{}", STANDARD.encode(encrypted)));
+    }
+    #[cfg(not(windows))]
+    Err("暗号化台帳にはWindowsが必要です。".into())
+}
+
+fn decode_workspace(raw: &str) -> Result<String, String> {
+    let decoded = if let Some(encoded) = raw.strip_prefix(PROTECTED_PREFIX) {
+        #[cfg(windows)]
+        {
+            let bytes = STANDARD.decode(encoded).map_err(|_| "バックアップの形式が無効です。")?;
+            String::from_utf8(windows_protection::unprotect(&bytes)?)
+                .map_err(|_| "バックアップの形式が無効です。")?
+        }
+        #[cfg(not(windows))]
+        {
+            let _ = encoded;
+            return Err("暗号化台帳にはWindowsが必要です。".into());
+        }
+    } else {
+        raw.to_owned()
+    };
+    valid_workspace(&decoded)?;
+    Ok(decoded)
+}
+
 use base64::{engine::general_purpose::STANDARD, Engine};
 use serde_json::Value;
 use std::{fs, io::{Read, Write}, path::{Path, PathBuf}, time::Duration};
@@ -115,15 +152,29 @@ fn valid_workspace(raw: &str) -> Result<(), String> {
 
 #[tauri::command]
 fn load_demo_workspace(app: AppHandle) -> Result<Option<String>,String> {
-    let saved = read_if_present(&data_path(&app,"demo-workspace.json")?, WORKSPACE_LIMIT)?;
-    if let Some(raw)=&saved { valid_workspace(raw)?; }
-    Ok(saved)
+    load_workspace_file(&data_path(&app,"demo-workspace.json")?)
+}
+
+fn load_workspace_file(path: &Path) -> Result<Option<String>,String> {
+    let Some(saved) = read_if_present(path, PROTECTED_LIMIT)? else { return Ok(None); };
+    let raw = decode_workspace(&saved)?;
+    if !saved.starts_with(PROTECTED_PREFIX) {
+        atomic_write(path, encode_workspace(&raw)?.as_bytes())?;
+    }
+    Ok(Some(raw))
 }
 
 #[tauri::command]
 fn save_demo_workspace(app: AppHandle, raw: String) -> Result<(),String> {
-    valid_workspace(&raw)?;
-    atomic_write(&data_path(&app,"demo-workspace.json")?,raw.as_bytes())
+    atomic_write(&data_path(&app,"demo-workspace.json")?,encode_workspace(&raw)?.as_bytes())
+}
+
+#[tauri::command]
+fn restore_demo_workspace(app: AppHandle, raw: String) -> Result<String,String> {
+    if raw.len() > PROTECTED_LIMIT { return Err("バックアップの容量を超えています。".into()); }
+    let decoded = decode_workspace(&raw)?;
+    save_demo_workspace(app, decoded.clone())?;
+    Ok(decoded)
 }
 
 #[tauri::command]
@@ -137,15 +188,15 @@ fn delete_demo_workspace(app: AppHandle) -> Result<(),String> {
 async fn save_desktop_file(app: AppHandle, kind: String, encoded: String) -> Result<bool,String> {
     tauri::async_runtime::spawn_blocking(move || {
         let (name, extension) = match kind.as_str() {
-            "backup" => ("REA-架空台帳バックアップ.json","json"),
+            "backup" => ("REA-架空台帳バックアップ.reabak","reabak"),
             "pdf" => ("投資試算.pdf","pdf"),
             "xlsx" => ("投資試算.xlsx","xlsx"),
             _ => return Err("対応しない形式です。".into()),
         };
         if encoded.len() > 110*1024*1024 {return Err("出力ファイルが容量制限を超えています。".into());}
-        let bytes = STANDARD.decode(encoded).map_err(|_| "出力データが無効です。".to_string())?;
+        let mut bytes = STANDARD.decode(encoded).map_err(|_| "出力データが無効です。".to_string())?;
         if kind=="backup" {
-            valid_workspace(std::str::from_utf8(&bytes).map_err(|e|e.to_string())?)?;
+            bytes = encode_workspace(std::str::from_utf8(&bytes).map_err(|_| "バックアップの形式が無効です。")?)?.into_bytes();
         } else if (kind=="pdf" && !bytes.starts_with(b"%PDF-")) || (kind=="xlsx" && !bytes.starts_with(b"PK\x03\x04")) {
             return Err("出力ファイルの形式が無効です。".into());
         }
@@ -207,8 +258,31 @@ fn print_desktop_page(window:WebviewWindow) -> Result<(),String> {
 }
 fn main() {
     tauri::Builder::default().plugin(tauri_plugin_dialog::init())
-        .invoke_handler(tauri::generate_handler![load_demo_workspace,save_demo_workspace,delete_demo_workspace,save_desktop_file,
+        .invoke_handler(tauri::generate_handler![load_demo_workspace,save_demo_workspace,restore_demo_workspace,delete_demo_workspace,save_desktop_file,
             read_cached_land,refresh_cached_land,print_desktop_page])
         .run(tauri::generate_context!())
         .expect("Real Estate AI Analyzer could not start");
+}
+
+
+#[cfg(all(test, windows))]
+mod workspace_tests {
+    use super::*;
+
+    #[test]
+    fn migrates_only_valid_plaintext_and_preserves_unreadable_files() {
+        const DATA: &str = r#"{"version":1,"scope":"synthetic-demo","listings":[],"managers":[],"rent":null}"#;
+        let directory = tempfile::tempdir().unwrap();
+        let file = directory.path().join("workspace.json");
+        atomic_write(&file, DATA.as_bytes()).unwrap();
+        assert_eq!(load_workspace_file(&file).unwrap().as_deref(), Some(DATA));
+        let protected = fs::read_to_string(&file).unwrap();
+        assert!(protected.starts_with(PROTECTED_PREFIX));
+        assert!(!protected.contains("synthetic-demo"));
+        assert_eq!(load_workspace_file(&file).unwrap().as_deref(), Some(DATA));
+        let damaged = format!("{PROTECTED_PREFIX}invalid");
+        atomic_write(&file, damaged.as_bytes()).unwrap();
+        assert!(load_workspace_file(&file).is_err());
+        assert_eq!(fs::read_to_string(&file).unwrap(), damaged);
+    }
 }

@@ -30,12 +30,19 @@ jobs:
             throw "The tag does not match the application version."
           }
       - run: npm ci
+      - run: npm audit --audit-level=high
       - run: npm test
       - run: npm run typecheck
       - name: Build Windows x64 and NSIS
         run: npm run build:windows
-      - name: Build optional MSI
-        continue-on-error: true
+      - run: node scripts/check-public-assets.mjs
+      - name: Test Windows data protection and migration
+        run: cargo test --release --manifest-path src-tauri/Cargo.toml --target x86_64-pc-windows-msvc
+      - name: Audit Rust dependencies
+        run: |
+          cargo install cargo-audit --locked
+          cargo audit --file src-tauri/Cargo.lock
+      - name: Build MSI
         run: npx tauri bundle --target x86_64-pc-windows-msvc --bundles msi
       - name: Package ZIP and installers
         shell: pwsh

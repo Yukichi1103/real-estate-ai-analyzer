@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { deleteDemo, isTauri, loadDemo, packDemo, saveDemo, saveDesktopFile, unpackDemo, type StoredRent } from "@/lib/desktop";
+import { deleteDemo, isTauri, loadDemo, packDemo, restoreDemo, saveDemo, saveDesktopFile, unpackDemo, type StoredRent } from "@/lib/desktop";
 import type { SavedListing, ManagementCompany } from "./SalesLedger";
 
 type Props={
@@ -30,7 +30,7 @@ export default function DesktopWorkspace({listings,managers,rent,onRestore}:Prop
     onRestore(data.listings,data.managers,data.rent);
   }
   return <details><summary>Windows版の架空台帳・バックアップ</summary>
-    <p>保存対象は架空の物件・管理会社・販売図面と比較用家賃ファイルです。顧客条件・融資・試算入力は台帳やバックアップへ保存しません。端末内保存は暗号化されていません。</p>
+    <p>保存対象は架空の物件・管理会社・販売図面と比較用家賃ファイルです。顧客条件・融資・試算入力は台帳やバックアップへ保存しません。台帳と新しいバックアップはWindowsユーザーに紐づけて暗号化します。暗号化バックアップは原則として同じ端末・ユーザーで復元してください。</p>
     <label><input type="checkbox" checked={agreed} disabled={busy} onChange={e=>setAgreed(e.currentTarget.checked)}/>
       架空資料だけを扱い、実在顧客情報を含めないことを確認しました</label>
     <div className="salesActions">
@@ -51,12 +51,12 @@ export default function DesktopWorkspace({listings,managers,rent,onRestore}:Prop
         void perform(async()=>{await deleteDemo();onRestore([],[],null);setMessage("端末内の架空台帳を削除しました。");});
       }}>ローカル台帳を削除</button>
     </div>
-    <label>バックアップを選択して復元<input type="file" accept=".json,application/json" disabled={!agreed||busy} onChange={e=>{
+    <label>バックアップを選択して復元<input type="file" accept=".reabak,.json,application/json" disabled={!agreed||busy} onChange={e=>{
       const file=e.currentTarget.files?.[0];e.currentTarget.value="";
       if(!file || !window.confirm("現在の架空台帳に代えて、選択したバックアップを保存・復元しますか？"))return;
       void perform(async()=>{
-        if(file.size>80*1024*1024)throw new Error("バックアップは80 MiBまでです。");
-        const raw=await file.text();await saveDemo(raw);restore(raw);setMessage("バックアップを復元しました。");
+        if(file.size>110*1024*1024)throw new Error("バックアップは110 MiBまでです。");
+        const raw=await restoreDemo(await file.text());restore(raw);setMessage("バックアップを復元しました。");
       });
     }} /></label>
     {message && <p role="status">{message}</p>}

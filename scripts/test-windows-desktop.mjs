@@ -45,8 +45,13 @@ async function launch() {
       const diagnostic=execFileSync("powershell.exe",["-NoProfile","-Command",
         "Get-Process RealEstateAIAnalyzer,msedgewebview2 -ErrorAction SilentlyContinue | Select-Object ProcessName,Id,SessionId,MainWindowTitle | Out-String; netstat -ano -p tcp | Select-String ':19245'"],
         {encoding:"utf8",timeout:10000,windowsHide:true});
-      console.error(diagnostic);
-      log.push(diagnostic);
+      const flags=execFileSync("powershell.exe",["-NoProfile","-Command",[
+        `Get-CimInstance Win32_Process -Filter "Name='msedgewebview2.exe'" -ErrorAction SilentlyContinue`,
+        "Select-Object ProcessId,ParentProcessId,@{n='HasQaDebugFlag';e={$_.CommandLine -match 'remote-debugging-port=19245'}},@{n='HasQaProfile';e={$_.CommandLine -match 'rea-webview-'}}",
+        "Format-Table -AutoSize | Out-String",
+      ].join(" | ")],{encoding:"utf8",timeout:10000,windowsHide:true});
+      console.error(diagnostic+flags);
+      log.push(diagnostic+flags);
       throw Error("WebView2 debugging endpoint did not respond within 60 seconds");
     }
     await pause(500);

@@ -22,7 +22,7 @@ const aliases = {
   buildingShare: "建物割合|建物比率",
   landShare: "土地割合|土地比率",
   propertyTaxCombined: "固定資産税(?:・|及び|と|等)都市計画税|固定資産税等|固都税",
-  propertyTax: "固定資産税",
+  propertyTax: "固定資産税(?!・都市計画税|及び都市計画税|と都市計画税|等)",
   annualTaxUnspecified: "年税額",
 };
 export type SheetKey = keyof typeof aliases;
@@ -63,7 +63,6 @@ export function salesSheetCandidates(pages: SheetPage[]) {
         const line = source.ocr ? normalized.replace(/(?<=[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}])[ \t]+(?=[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}])/gu, "") : normalized;
         const boundary = key === "walkMinutes" ? "(?:^|[| 駅])" : "(?:^|[| ])";
         const label = aliases[key];
-        if (key==="propertyTax" && /固定資産税(?:・|及び|と|等)都市計画税|固定資産税等/.test(line)) continue;
         if (key==="room" && /^\d+\s*号室$/.test(line.trim())) {
           (result.room ??= []).push({...source,value:line.trim(),region:row.region,confidence:row.confidence});
           continue;
