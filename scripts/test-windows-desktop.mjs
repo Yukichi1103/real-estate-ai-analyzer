@@ -90,6 +90,7 @@ try {
     "現在賃料（月額・円）":"120000円","管理費（月額・円）":"8000円","修繕積立金（月額・円）":"10000円","固定資産税（年額・円）":"24000円"})){
     await draft.getByRole("textbox",{name:label,exact:true}).fill(value);
   }
+  await draft.getByLabel("販売価格（円）を確認",{exact:true}).check();
   await draft.getByLabel("顧客への販売価格（円）",{exact:true}).fill("24000000");
   await draft.getByLabel("SBJの台帳評価額（円）").fill("12000000");
   await draft.getByLabel("原本と照合し、入力した項目を承認する").check();
@@ -167,7 +168,9 @@ try {
   await expect(invoke("save_demo_workspace",{raw:JSON.stringify({...persisted,customer:{salary:1}})})).rejects.toBeTruthy();
   await invoke("delete_demo_workspace");
   expect(await invoke("load_demo_workspace")).toBeNull();
-  await invoke("save_demo_workspace",{raw:snapshot});
+  await expect(invoke("restore_demo_workspace",{raw:"REA-DPAPI-1\ninvalid"})).rejects.toBeTruthy();
+  expect(await invoke("load_demo_workspace")).toBeNull();
+  expect(await invoke("restore_demo_workspace",{raw:snapshot})).toBe(snapshot);
   expect(JSON.parse(await invoke("load_demo_workspace")).listings).toHaveLength(1);
   await invoke("delete_demo_workspace");
   console.log("Windows native QA: extracted launch, OCR PDF, offline assets and cash flow, native persistence and restart, backup schema/restore/delete, generated A4 PDF and XLSX.");

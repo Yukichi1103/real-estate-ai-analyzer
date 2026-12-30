@@ -3,13 +3,13 @@
 import { useState } from "react";
 import SalesSheetImport, { salesFieldLabels } from "./SalesSheetImport";
 import SalesSheetPreview from "./SalesSheetPreview";
-import { type SheetKey, numericSheetKeys, sheetFieldIssue, sheetIdentity, sheetKeys, sheetNumber, type SheetFields } from "@/lib/sales-sheet";
+import { type SheetEvidence, type SheetKey, numericSheetKeys, sheetFieldIssue, sheetIdentity, sheetKeys, sheetNumber, type SheetFields } from "@/lib/sales-sheet";
 import { readSalesSheet } from "@/lib/sales-sheet-reader";
 
 import SaleTermsEditor from "./SaleTermsEditor";
 import type { SaleTerms } from "@/lib/sale-terms";
 
-export type SavedListing = { terms?: SaleTerms; absent?: SheetKey[]; id: string; fields: SheetFields; file: File; pages: number; managerId: string; registered: string; updated: string };
+export type SavedListing = { evidence?:SheetEvidence; terms?: SaleTerms; absent?: SheetKey[]; id: string; fields: SheetFields; file: File; pages: number; managerId: string; registered: string; updated: string };
 export type ManagementCompany = { id: string; name: string; phone: string; email: string; address: string; notes: string };
 const emptyManager: ManagementCompany = { id:"", name:"", phone:"", email:"", address:"", notes:"" };
 const stamp = () => new Date().toISOString();
@@ -47,7 +47,12 @@ export default function SalesLedger({ entries, setEntries, managers, setManagers
     if (entries.some((entry) => entry.id !== editing.id && sheetIdentity(entry.fields) === sheetIdentity(fields))) {
       setNotice("物件名・所在地・部屋番号が重複しています。"); return;
     }
-    const updated = { ...editing, absent:editing.absent?.filter(key=>!fields[key]?.trim()), updated: stamp() };
+    const evidence:SheetEvidence={};
+    if (stored?.file===editing.file) for(const key of sheetKeys) {
+      const match=editing.evidence?.[key];
+      if(match && match.value===fields[key])evidence[key]=match;
+    }
+    const updated = { ...editing, evidence, absent:editing.absent?.filter(key=>!fields[key]?.trim()), updated: stamp() };
     setEntries(entries.map((entry) => entry.id === editing.id ? updated : entry));
     onUpdated?.(updated);
     setEditing(null); setNotice("物件と原本を更新しました。");
@@ -120,6 +125,12 @@ export default function SalesLedger({ entries, setEntries, managers, setManagers
             setEntries(entries.filter((entry) => entry.id !== displayed.id)); onRemoved?.(displayed.id); setSelected(""); setNotice("物件と原本を削除しました。");
           }}>物件・原本を削除</button>
         </div>}
+        {displayed.evidence && Object.keys(displayed.evidence).length>0 && <details><summary>抽出時の原文と確認値</summary>
+          <ul>{sheetKeys.flatMap(key=>{
+            const source=displayed.evidence?.[key];
+            return source ? [<li key={key}>{salesFieldLabels[key]} ／ {source.location} ／ {source.raw ?? "原文未取得"} → {source.value}</li>] : [];
+          })}</ul>
+        </details>}
         {!!displayed.absent?.length && <p>原本に記載なし（確認済み） {displayed.absent.map(key=>salesFieldLabels[key]).join("、")}</p>}
         {displayed.fields.managementCompany && <p>図面の管理会社候補 {displayed.fields.managementCompany} {displayed.managerId ? "" :
           <button type="button" onClick={() => setCompany({ ...emptyManager, name: displayed.fields.managementCompany! })}>管理会社名を入力欄へ転記</button>}</p>}

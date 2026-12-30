@@ -1,6 +1,6 @@
 [package]
 name = "real-estate-ai-analyzer"
-version = "0.1.3"
+version = "0.1.4"
 edition = "2021"
 description = "Real Estate AI Analyzer Windows desktop demo"
 

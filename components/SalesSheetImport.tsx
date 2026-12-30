@@ -3,11 +3,13 @@
 import { useState } from "react";
 import { propertyLabels } from "@/lib/property-document";
 import { readSalesSheet } from "@/lib/sales-sheet-reader";
-import { candidateValueKey, numericSheetKeys, salesSheetCandidates, sheetFieldIssue, sheetIdentity, sheetKeys, sheetNumber, type SheetFields, type SheetKey, type SheetRegion } from "@/lib/sales-sheet";
+import { candidateValueKey, numericSheetKeys, salesSheetCandidates, sheetFieldIssue, sheetIdentity, sheetKeys, sheetNumber, type SheetFields, type SheetEvidence, type SheetKey, type SheetRegion } from "@/lib/sales-sheet";
 import SalesSheetPreview from "./SalesSheetPreview";
 
 import SaleTermsEditor from "./SaleTermsEditor";
 import type { SaleTerms } from "@/lib/sale-terms";
+
+const important = new Set<SheetKey>(["salePrice","currentRent","askingRent","managementFee","repairReserve","propertyTax","propertyTaxCombined","annualTaxUnspecified","exclusiveArea","wallArea","insideArea"]);
 
 type Draft = {
   terms?: SaleTerms; managerId?: string; absent?: SheetKey[]; unresolvedOnly?: boolean;
@@ -16,13 +18,20 @@ type Draft = {
   file: File; pages: number; page: number; reviewed: Partial<Record<SheetKey, boolean>>;
   region?: SheetRegion; showOriginal?: boolean;
 };
+function requiresSeparateReview(draft: Draft, key: SheetKey) {
+  if (!important.has(key) || !draft.fields[key]?.trim()) return false;
+  const matching=(draft.candidates[key] ?? []).filter(candidate=>
+    candidateValueKey(key,candidate.value)===candidateValueKey(key,draft.fields[key]!));
+  return matching.length>0 && matching.every(candidate=>candidate.ocr && (candidate.confidence ?? 0)<60);
+}
+
 export const salesFieldLabels = { ...propertyLabels, room: "部屋番号", landShare: "土地割合（%）", buildingShare: "建物割合（%）", wallArea:"壁芯面積", insideArea:"内法面積", builtAge:"資料記載の築年数", propertyTaxCombined:"固定資産税・都市計画税合計（年額・円）", annualTaxUnspecified:"内訳未確認の年税額（円）" };
 const labels = salesFieldLabels;
 
 export default function SalesSheetImport({ capacity, existing, onApply, onRegister, managers = [] }: {
   capacity: number; existing: SheetFields[]; onApply: (fields: SheetFields[]) => void;
   managers?: { id:string; name:string }[];
-  onRegister?: (items: { fields: SheetFields; file: File; pages: number; terms?: SaleTerms; managerId?: string; absent?: SheetKey[] }[]) => void;
+  onRegister?: (items: { fields: SheetFields; file: File; pages: number; terms?: SaleTerms; managerId?: string; absent?: SheetKey[]; evidence?: SheetEvidence }[]) => void;
 }) {
   const [drafts, setDrafts] = useState<Draft[]>([]);
   const [message, setMessage] = useState("");
@@ -77,7 +86,7 @@ export default function SalesSheetImport({ capacity, existing, onApply, onRegist
         setMessage("数値の単位と内容を確認してください。未確認の項目は空欄にしてください。");
         return;
       }
-      const flagged=numericSheetKeys.filter(key=>draft.fields[key]?.trim() && sheetFieldIssue(key,draft.fields[key]!) && !draft.reviewed[key]);
+      const flagged=numericSheetKeys.filter(key=>draft.fields[key]?.trim() && (sheetFieldIssue(key,draft.fields[key]!) || requiresSeparateReview(draft,key)) && !draft.reviewed[key]);
       if (flagged.length) {
         setMessage("警告のある数値は原本と個別に照合してください。"+flagged.map(key=>labels[key]).join("、"));
         return;
@@ -96,7 +105,18 @@ export default function SalesSheetImport({ capacity, existing, onApply, onRegist
       known.add(key);
       reviewedFields.push(fields);
     }
-    if (onRegister) onRegister(selected.map(({ file, pages, terms, managerId, absent }, index) => ({ file, pages, terms, managerId, absent, fields: reviewedFields[index] })));
+    if (onRegister) onRegister(selected.map(({ file, pages, terms, managerId, absent, candidates }, index) => {
+      const fields=reviewedFields[index];
+      const evidence:SheetEvidence={};
+      for(const key of sheetKeys) {
+        const value=fields[key];
+        if(!value)continue;
+        const matching=candidates[key]?.filter(c=>candidateValueKey(key,c.value)===candidateValueKey(key,value));
+        const source=matching?.find(c=>!c.ocr) ?? matching?.find(c=>c.region) ?? matching?.[0];
+        if(source) evidence[key]={value,raw:source.raw?.slice(0,1400),location:source.location,region:source.region};
+      }
+      return {file,pages,terms,managerId,absent,fields,evidence};
+    }));
     else onApply(reviewedFields);
     setDrafts((old) => old.filter((draft) => !selected.includes(draft)));
     setMessage(selected.length + (onRegister ? "件を販売図面台帳に登録しました。" : "件を購入物件に反映しました。"));
@@ -120,7 +140,7 @@ export default function SalesSheetImport({ capacity, existing, onApply, onRegist
         onChange={e=>update(index,{unresolvedOnly:e.currentTarget.checked})}/>未入力・確認待ちだけ表示</label>
       {sheetKeys.filter(key=>!draft.unresolvedOnly || (!draft.reviewed[key] && !draft.absent?.includes(key))).map((key) => {
         const candidates = draft.candidates[key] ?? [];
-        const issue = sheetFieldIssue(key, draft.fields[key] ?? "");
+        const issue = sheetFieldIssue(key, draft.fields[key] ?? "") ?? (requiresSeparateReview(draft,key) ? "OCR行の認識スコアが低いため、原本と個別に照合してください。" : undefined);
         const absent=draft.absent?.includes(key);
         const status=absent ? "資料に記載なし（確認済み）" : draft.reviewed[key] ? "確認済み"
           : draft.fields[key] && !issue && candidates.length ? "抽出済み" : candidates.length || draft.fields[key] ? "要確認" : "未抽出";
@@ -132,7 +152,7 @@ export default function SalesSheetImport({ capacity, existing, onApply, onRegist
           {candidates.length ? <ul>{candidates.map((candidate, n) => <li key={n}><button type="button" onClick={() => update(index, {
             fields: { ...draft.fields, [key]: candidate.value }, absent:draft.absent?.filter(k=>k!==key), approved: false, reviewed: { ...draft.reviewed, [key]: false },
             page: Number(candidate.location.match(/^\d+/)?.[0] ?? 1), region: candidate.region, showOriginal: true,
-          })}>{candidate.location} {candidate.ocr ? `OCR（${candidate.method}・行スコア ${candidate.confidence ?? "未取得"}）` : "資料記載候補"} {candidate.value}</button></li>)}</ul> :
+          })} title={candidate.raw}>{candidate.location} {candidate.ocr ? `OCR（${candidate.method}・行スコア ${candidate.confidence ?? "未取得"}）` : "資料記載候補"} {candidate.value}</button></li>)}</ul> :
             <small>資料から未抽出</small>}
           <label><input type="checkbox" aria-label={labels[key] + "を確認"} disabled={!draft.fields[key]?.trim()} checked={!!draft.reviewed[key]}
             onChange={(event) => update(index, { approved: false, reviewed: { ...draft.reviewed, [key]: event.currentTarget.checked } })} />{draft.reviewed[key] ? "確認済み" : "原本と照合する"}</label>
@@ -152,7 +172,7 @@ export default function SalesSheetImport({ capacity, existing, onApply, onRegist
       <p>OCRの行スコアはエンジンの認識指標です。候補の正答確率を表しません。候補ボタンで原本のページを開き、位置を保持できた行を強調します。</p>
       <label><input type="checkbox" checked={draft.approved} disabled={busy || draft.unreadable}
         onChange={(event) => update(index, { approved: event.currentTarget.checked, reviewed: event.currentTarget.checked ?
-          Object.fromEntries(sheetKeys.filter(key => draft.fields[key]?.trim() && (draft.reviewed[key] || !numericSheetKeys.includes(key) || !sheetFieldIssue(key,draft.fields[key]!))).map(key => [key, true])) : {} })} />原本と照合し、入力した項目を承認する</label>
+          Object.fromEntries(sheetKeys.filter(key => draft.fields[key]?.trim() && (draft.reviewed[key] || (!requiresSeparateReview(draft,key) && (!numericSheetKeys.includes(key) || !sheetFieldIssue(key,draft.fields[key]!))))).map(key => [key, true])) : {} })} />原本と照合し、入力した項目を承認する</label>
       <button type="button" disabled={busy} onClick={() => setDrafts((old) => old.filter((_, i) => i !== index))}>この資料を除外</button>
     </details>)}
     <button type="button" disabled={busy || !selected.length || capacity < selected.length} onClick={apply}>{onRegister ? "承認済み物件を台帳へ登録" : "承認済み物件を反映"}</button>

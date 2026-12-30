@@ -32,13 +32,15 @@ export type SheetRegion = { x: number; y: number; width: number; height: number 
 type SourceLine = { text: string; confidence: number; region?: SheetRegion };
 export type SheetPage = { text: string; location: string; ocr?: boolean; confidence?: number;
   lines?: SourceLine[]; method?: string; onlyKeys?: SheetKey[] };
-export type SheetCandidate = Omit<SheetPage, "text" | "lines" | "onlyKeys"> & { value: string; region?: SheetRegion };
+export type SheetCandidate = Omit<SheetPage, "text" | "lines" | "onlyKeys"> & { value: string; raw?: string; region?: SheetRegion };
+
+export type SheetEvidence = Partial<Record<SheetKey, Pick<SheetCandidate,"value"|"raw"|"location"|"region">>>;
 
 const monetary = new Set<SheetKey>(["salePrice", "currentRent", "askingRent", "managementFee", "repairReserve", "propertyTax", "propertyTaxCombined", "annualTaxUnspecified"]);
 const areaKeys = ["exclusiveArea","wallArea","insideArea"] as const;
 export const cleanSheetValue = (value: string) => value.normalize("NFKC").trim().replace(/^[:\s]+|[\s|]+$/g, "");
 export function sheetNumber(key: SheetKey, raw = "") {
-  const value = cleanSheetValue(raw).replace(/[,\s]/g, "").replace(/(?:平米|平方メートル)$/,"m2");
+  const value = cleanSheetValue(raw).replace(/[,\s]/g, "").replace(/(?:平米|平方メートル|M2)$/,"m2");
   if (monetary.has(key)) {
     const mixed = value.match(/^(\d+(?:\.\d+)?)万(?:(\d+)円|円)?$/);
     if (mixed) {
@@ -64,13 +66,13 @@ export function salesSheetCandidates(pages: SheetPage[]) {
         const boundary = key === "walkMinutes" ? "(?:^|[| 駅])" : "(?:^|[| ])";
         const label = aliases[key];
         if (key==="room" && /^\d+\s*号室$/.test(line.trim())) {
-          (result.room ??= []).push({...source,value:line.trim(),region:row.region,confidence:row.confidence});
+          (result.room ??= []).push({...source,value:line.trim(),raw:row.text,region:row.region,confidence:row.confidence});
           continue;
         }
         if (key==="landShare" || key==="buildingShare") {
           const ratio=line.match(/(?:^|[| ])土地・建物(?:割合|比率)\s*[:|]\s*(\d+(?:\.\d+)?)%?\s*[:/]\s*(\d+(?:\.\d+)?)%?\s*$/);
           if(ratio && Math.abs(Number(ratio[1])+Number(ratio[2])-100)<1e-7) {
-            (result[key] ??= []).push({...source,value:ratio[key==="landShare"?1:2]+"%",region:row.region,confidence:row.confidence});
+            (result[key] ??= []).push({...source,value:ratio[key==="landShare"?1:2]+"%",raw:row.text,region:row.region,confidence:row.confidence});
             continue;
           }
         }
@@ -80,7 +82,7 @@ export function salesSheetCandidates(pages: SheetPage[]) {
         if (key === "walkMinutes") value = value.match(/^\d+\s*分?/u)?.[0] ?? "";
         if (key === "nearestStation") value = value.replace(/\s*(?:駅徒歩|駅歩|徒歩)\s*\d.*$/, "");
         if (key === "builtDate") value = value.replace(/\s+/g, "");
-        if ((areaKeys as readonly string[]).includes(key)) value = value.replace(/\s+/g,"").replace(/(?:平米|平方メートル)$/,"m2");
+        if ((areaKeys as readonly string[]).includes(key)) value = value.replace(/\s+/g,"").replace(/(?:平米|平方メートル|M2)$/,"m2");
         if (monetary.has(key)) {
           const qualifier = match[1] ?? "";
           const period = (match[1] ?? "") + value + (match[0].startsWith("年間賃料") ? "年間" : "");
@@ -100,7 +102,7 @@ export function salesSheetCandidates(pages: SheetPage[]) {
         if (numericSheetKeys.includes(key) && sheetNumber(key, value) == null) continue;
         const values = result[key] ??= [];
         if (!values.some((candidate) => candidate.value === value && candidate.location === source.location && candidate.method === source.method)) {
-          values.push({ ...source, confidence: row.confidence, region: row.region, value });
+          values.push({ ...source, confidence: row.confidence, region: row.region, value, raw:row.text });
         }
       }
     }

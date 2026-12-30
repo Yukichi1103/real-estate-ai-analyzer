@@ -40,7 +40,7 @@ export async function readSalesSheet(file: File, progress: (message: string) => 
   if (ext === "xlsx") return readSpreadsheetSheets(await file.arrayBuffer(), true);
   if (ext !== "pdf" && !["jpeg", "jpg", "png"].includes(ext ?? "")) throw new Error("PDF・JPEG・PNG・XLSXを選択してください。");
   let worker: Awaited<ReturnType<typeof import("tesseract.js").createWorker>> | undefined;
-  async function ocr(canvas: HTMLCanvasElement, location: string): Promise<SheetPage[]> {
+  async function ocr(canvas: HTMLCanvasElement, location: string, quick = false): Promise<SheetPage[]> {
     if (!worker) {
       progress("日本語OCRを準備しています。初回は約6 MBの実行ファイルと辞書を読み込みます。");
       const { createWorker } = await import("tesseract.js");
@@ -77,6 +77,7 @@ export async function readSalesSheet(file: File, progress: (message: string) => 
         lines: rows.map((row) => ({ ...row, region: regions ? row.region as SheetRegion : undefined })) };
     };
     const { PSM } = await import("tesseract.js");
+    if (quick) return [await recognize(canvas,PSM.AUTO,"別解像度・自動",true)];
     const prepared = prepareSalesImage(canvas);
     try {
       const primary = await recognize(prepared.canvas, PSM.SINGLE_BLOCK, "補正・行", true);
@@ -144,11 +145,19 @@ export async function readSalesSheet(file: File, progress: (message: string) => 
         canvas.width=Math.ceil(reduced.width);
         canvas.height=Math.ceil(reduced.height);
         await page.render({canvas,viewport:reduced,background:"#ffffff"}).promise;
-        const fallback=(await ocr(canvas,location)).flatMap(page=>{
-          const keys=missing.filter(key=>!page.onlyKeys || page.onlyKeys.includes(key));
-          return keys.length ? [{...page,onlyKeys:keys}] : [];
-        });
-        return [...primary,...fallback];
+        function restrict(pages:SheetPage[], targets:typeof missing) {
+          return pages.flatMap(page=>{
+            const keys=targets.filter(key=>!page.onlyKeys || page.onlyKeys.includes(key));
+            return keys.length ? [{...page,onlyKeys:keys}] : [];
+          });
+        }
+        const fast=restrict(await ocr(canvas,location,true),missing);
+        const recovered=salesSheetCandidates(fast);
+        const remaining=missing.filter(key=>!recovered[key]?.length);
+        const required=["salePrice","exclusiveArea","currentRent"];
+        if (!remaining.some(key=>required.includes(key))) return [...primary,...fast];
+        const fallback=restrict(await ocr(canvas,location),remaining);
+        return [...primary,...fast,...fallback];
       } finally {
         canvas.width = canvas.height = 0;
       }

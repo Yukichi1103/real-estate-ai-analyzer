@@ -96,11 +96,28 @@ fn valid_workspace(raw: &str) -> Result<(), String> {
     let managers = state["managers"].as_array().ok_or_else(invalid)?;
     if listings.len() > 100 || managers.len() > 500 { return Err(invalid()); }
     for listing in listings {
-        if !fields_only(listing, &["id","fields","fileName","fileType","fileBytes","pages","managerId","registered","updated","terms","absent"]) ||
+        if !fields_only(listing, &["id","fields","fileName","fileType","fileBytes","pages","managerId","registered","updated","terms","absent","evidence"]) ||
             !fields_only(&listing["fields"], ALLOWED_FIELDS) ||
             !listing["fields"].as_object().unwrap().values().all(|v| text(v, 1000)) ||
             !["id","fileName","fileType","managerId","registered","updated"].iter().all(|key| text(&listing[*key], 512)) ||
             !matches!(listing["pages"].as_u64(), Some(1..=12)) { return Err(invalid()); }
+        if let Some(evidence) = listing.get("evidence") {
+            if !fields_only(evidence, ALLOWED_FIELDS) { return Err(invalid()); }
+            for (key, field) in evidence.as_object().unwrap() {
+                if !fields_only(field, &["value","raw","location","region"]) ||
+                    !text(&field["value"], 1000) || field["value"] != listing["fields"][key.as_str()] ||
+                    !text(&field["location"], 240) || field.get("raw").is_some_and(|raw| !text(raw, 6000)) {
+                    return Err(invalid());
+                }
+                if let Some(region) = field.get("region") {
+                    let keys = ["x","y","width","height"];
+                    if !fields_only(region, &keys) || !keys.iter().all(|key|
+                        region[*key].as_f64().is_some_and(|number| (0.0..=1.0).contains(&number))) {
+                        return Err(invalid());
+                    }
+                }
+            }
+        }
         if let Some(absent) = listing.get("absent") {
             if !absent.as_array().is_some_and(|items| items.len() <= ALLOWED_FIELDS.len() &&
                 items.iter().all(|key| key.as_str().is_some_and(|key| ALLOWED_FIELDS.contains(&key)))) {
