@@ -48,7 +48,7 @@ function Invoke-QaWorker {
         throw 'Windows QA requires a non-elevated token below high integrity.'
     }
     # The process token changes even if Start-Process inherits the runner's environment.
-    $scratch = (New-Item -ItemType Directory -Force 'test-results/windows-desktop/runtime-temp').FullName
+    $scratch = (New-Item -ItemType Directory -Force 'test-results/windows-desktop/.runtime-temp').FullName
     $env:TEMP = $scratch
     $env:TMP = $scratch
     foreach ($folder in @('LocalApplicationData','ApplicationData')) {

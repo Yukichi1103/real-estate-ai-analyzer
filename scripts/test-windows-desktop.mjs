@@ -12,7 +12,7 @@ const output=resolve("test-results/windows-desktop");
 await mkdir(output,{recursive:true});
 const log=[];
 let app,browser,page;
-const endpoint="http://127.0.0.1:19245";
+
 
 async function stop(graceful=false) {
   if(app?.exitCode===null) {
@@ -35,31 +35,40 @@ async function launch() {
   const profile=await mkdtemp(resolve(tmpdir(),"rea-webview-"));
   const browserLog=resolve(output,"webview2.log");
   app=spawn(executable,[],{stdio:["ignore","pipe","pipe"],env:{
-    ...process.env,WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS:`--remote-debugging-port=19245 --enable-logging --log-file="${browserLog}"`,
+    ...process.env,WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS:`--remote-debugging-port=0 --enable-logging --log-file="${browserLog}"`,
     WEBVIEW2_USER_DATA_FOLDER:profile,
     CHROME_LOG_FILE:browserLog,
   }});
   let startupError;
   app.on("error",(error)=>{startupError=error;});
   for(const stream of [app.stdout,app.stderr]) stream.on("data",(chunk)=>log.push(chunk.toString()));
+  let endpoint;
   for(let n=0;n<120;n++){
     if(startupError) throw startupError;
     if(app.exitCode!==null) throw Error("Application exited "+app.exitCode);
     try {
-      const response=await fetch(endpoint+"/json/version",{signal:AbortSignal.timeout(1000)});
-      if(response.ok) break;
+      for(const directory of [profile,resolve(profile,"EBWebView")]) {
+        const port=Number((await readFile(resolve(directory,"DevToolsActivePort"),"utf8").catch(()=>"")).split(/\r?\n/)[0]);
+        if(!Number.isInteger(port) || port<1 || port>65535)continue;
+        const address="http://127.0.0.1:"+port;
+        const response=await fetch(address+"/json/version",{signal:AbortSignal.timeout(1000)});
+        if(response.ok) {endpoint=address;break;}
+      }
+      if(endpoint)break;
     } catch { /* WebView2 starts asynchronously */ }
     if(n===119) {
       const diagnostic=execFileSync("powershell.exe",["-NoProfile","-Command",
-        "Get-Process RealEstateAIAnalyzer,msedgewebview2 -ErrorAction SilentlyContinue | Select-Object ProcessName,Id,SessionId,MainWindowTitle | Out-String; netstat -ano -p tcp | Select-String ':19245'"],
+        "Get-Process RealEstateAIAnalyzer,msedgewebview2 -ErrorAction SilentlyContinue | Select-Object ProcessName,Id,SessionId,MainWindowTitle | Out-String; Get-NetTCPConnection -State Listen -ErrorAction SilentlyContinue | Where-Object { $_.OwningProcess -in (Get-Process msedgewebview2 -ErrorAction SilentlyContinue).Id } | Select-Object LocalAddress,LocalPort,OwningProcess | Out-String"],
         {encoding:"utf8",timeout:10000,windowsHide:true});
       const flags=execFileSync("powershell.exe",["-NoProfile","-Command",[
         `Get-CimInstance Win32_Process -Filter "Name='msedgewebview2.exe'" -ErrorAction SilentlyContinue`,
-        "Select-Object ProcessId,ParentProcessId,@{n='HasQaDebugFlag';e={$_.CommandLine -match 'remote-debugging-port=19245'}},@{n='HasQaProfile';e={$_.CommandLine -match 'rea-webview-'}}",
+        "Select-Object ProcessId,ParentProcessId,@{n='HasQaDebugFlag';e={$_.CommandLine -match 'remote-debugging-port=0'}},@{n='HasQaProfile';e={$_.CommandLine -match 'rea-webview-'}}",
         "Format-Table -AutoSize | Out-String",
       ].join(" | ")],{encoding:"utf8",timeout:10000,windowsHide:true});
-      console.error(diagnostic+flags);
-      log.push(diagnostic+flags);
+      const native=execFileSync("powershell.exe",["-NoProfile","-File","scripts/probe-windows-qa-window.ps1","-ProcessId",String(app.pid)],
+        {encoding:"utf8",timeout:20000,windowsHide:true});
+      console.error(diagnostic+flags+native);
+      log.push(diagnostic+flags+native);
       throw Error("WebView2 debugging endpoint did not respond within 60 seconds");
     }
     await pause(500);

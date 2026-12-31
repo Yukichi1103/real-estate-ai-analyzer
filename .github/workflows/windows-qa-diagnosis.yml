@@ -1,0 +1,33 @@
+name: Diagnose Windows QA candidate
+on: workflow_dispatch
+permissions:
+  actions: read
+  contents: read
+jobs:
+  evidence:
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: npm }
+      - run: npm ci
+      - uses: actions/download-artifact@v4
+        with:
+          name: RealEstateAIAnalyzer-Windows-x64
+          path: candidate
+          github-token: ${{ github.token }}
+          run-id: '52923908598'
+      - name: Recheck the packaged application
+        shell: pwsh
+        run: |
+          $expected = Get-Content candidate/SHA256SUMS.txt | Where-Object { $_ -match '  RealEstateAIAnalyzer-Portable\.zip$' }
+          $actual = (Get-FileHash -LiteralPath candidate/RealEstateAIAnalyzer-Portable.zip).Hash
+          if (!$expected -or $actual -ine ($expected -split '  ',2)[0]) { throw 'Candidate ZIP checksum mismatch.' }
+          Expand-Archive -LiteralPath candidate/RealEstateAIAnalyzer-Portable.zip -DestinationPath windows-qa
+          ./scripts/run-windows-desktop-qa.ps1
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: windows-qa-diagnosis
+          path: test-results/windows-desktop/
+          if-no-files-found: ignore
