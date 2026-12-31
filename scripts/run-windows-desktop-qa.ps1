@@ -47,6 +47,16 @@ function Invoke-QaWorker {
     if ($token.Elevated -or $token.IntegrityRid -ge 12288 -or $token.EffectiveAdmin) {
         throw 'Windows QA requires a non-elevated token below high integrity.'
     }
+    # The process token changes even if Start-Process inherits the runner's environment.
+    $scratch = (New-Item -ItemType Directory -Force 'test-results/windows-desktop/runtime-temp').FullName
+    $env:TEMP = $scratch
+    $env:TMP = $scratch
+    foreach ($folder in @('LocalApplicationData','ApplicationData')) {
+        $resolved = [Environment]::GetFolderPath([Environment+SpecialFolder]$folder)
+        if (!$resolved) { throw "The QA user profile did not expose $folder." }
+        if ($folder -eq 'LocalApplicationData') { $env:LOCALAPPDATA = $resolved }
+        else { $env:APPDATA = $resolved }
+    }
     $env:CI = 'true'
     $env:PSNativeCommandUseErrorActionPreference = $false
     & $NodePath scripts/test-windows-desktop.mjs windows-qa/RealEstateAIAnalyzer.exe
