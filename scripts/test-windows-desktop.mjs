@@ -14,10 +14,18 @@ const log=[];
 let app,browser,page;
 const endpoint="http://127.0.0.1:19245";
 
-async function stop() {
+async function stop(graceful=false) {
   if(app?.exitCode===null) {
     const exited=new Promise((done)=>app.once("exit",done));
-    app.kill();await Promise.race([exited,pause(5000)]);
+    if (graceful) {
+      execFileSync("powershell.exe",["-NoProfile","-Command",`if (!(Get-Process -Id ${app.pid}).CloseMainWindow()) { exit 1 }`],
+        {timeout:5000,windowsHide:true});
+      await Promise.race([exited,pause(10000)]);
+      expect(app.exitCode).toBe(0);
+    } else {
+      app.kill();
+      await Promise.race([exited,pause(5000)]);
+    }
   }
   await browser?.close().catch(()=>{});
   app=null;browser=null;page=null;
@@ -66,6 +74,7 @@ async function launch() {
     return ["http:","https:"].includes(url.protocol) && !["tauri.localhost","ipc.localhost","localhost","127.0.0.1"].includes(url.hostname)
       ? route.abort("internetdisconnected") : route.continue();
   });
+  await page.reload({waitUntil:"domcontentloaded",timeout:25000});
   await expect(page.getByText(/Windows版デモ専用/)).toBeVisible({timeout:25000});
   return page;
 }
@@ -104,6 +113,17 @@ try {
   await page.getByLabel("年利（%）").fill("0");
   await page.getByLabel("融資期間（年）").fill("10");
   await expect(page.locator("#step-4").getByRole("row",{name:/月間収支/}).getByRole("cell").last()).toHaveText("0円");
+  await page.getByText("架空検証住戸の税務条件",{exact:true}).click();
+  await page.getByLabel("建物取得価額（円）",{exact:true}).fill("12000000");
+  await page.getByLabel("確認した耐用年数",{exact:true}).fill("30");
+  await page.getByLabel("年間必要経費（利息・償却を除く）",{exact:true}).fill("240000");
+  await page.getByLabel("土地取得借入利息の割合（%）",{exact:true}).fill("50");
+  const taxRow=page.locator("#step-7").getByRole("row",{name:/^1戸/});
+  await expect(taxRow.getByRole("cell").first()).toHaveText(/^[0-9,]+円$/);
+  const taxBefore=await taxRow.getByRole("cell").first().textContent();
+  await page.getByLabel("年収（円）",{exact:true}).fill("8000000");
+  await expect(taxRow.getByRole("cell").first()).not.toHaveText(taxBefore);
+  await page.getByLabel("年収（円）",{exact:true}).fill("6000000");
   await expect(page.getByText("国土数値情報 地価公示 2026年",{exact:true})).toBeVisible({timeout:30000});
   await expect(page.getByText("国土数値情報 都道府県地価調査 2026年",{exact:true})).toBeVisible();
   await expect(page.getByText(/35年後の想定家賃（築古比較による参考） 算定不能/)).toBeVisible();
@@ -156,7 +176,7 @@ try {
     }
   }
   await page.screenshot({path:resolve(output,"windows-app.png"),fullPage:true});
-  await stop();
+  await stop(true);
 
   await launch();
   await expect(page.getByLabel("年収（円）",{exact:true})).toHaveValue("");
@@ -165,6 +185,9 @@ try {
   await page.getByRole("button",{name:"保存済み台帳を開く"}).click();
   await backupStatus("保存した架空台帳を再表示しました。");
   await expect(page.getByLabel("台帳から選択").locator("option")).toHaveText(["手入力","架空検証住戸"]);
+  await page.getByLabel("台帳から選択").selectOption({label:"架空検証住戸"});
+  await expect(page.locator("#step-2 > fieldset").getByLabel("顧客への販売価格（円）",{exact:true})).toHaveValue("24000000");
+  await expect(page.getByLabel("SBJ評価額（円）")).toHaveValue("12000000");
   await expect(invoke("save_demo_workspace",{raw:JSON.stringify({...persisted,customer:{salary:1}})})).rejects.toBeTruthy();
   await invoke("delete_demo_workspace");
   expect(await invoke("load_demo_workspace")).toBeNull();
@@ -173,6 +196,7 @@ try {
   expect(await invoke("restore_demo_workspace",{raw:snapshot})).toBe(snapshot);
   expect(JSON.parse(await invoke("load_demo_workspace")).listings).toHaveLength(1);
   await invoke("delete_demo_workspace");
+  await stop(true);
   console.log("Windows native QA: extracted launch, OCR PDF, offline assets and cash flow, native persistence and restart, backup schema/restore/delete, generated A4 PDF and XLSX.");
 }catch(error){
   if(page) await page.screenshot({path:resolve(output,"failure.png"),fullPage:true,timeout:5000}).catch(()=>{});
