@@ -31,10 +31,10 @@ if (!$elevated) {
     exit $LASTEXITCODE
 }
 $task = 'REA-WebViewQA-' + [guid]::NewGuid()
-$worker = (Resolve-Path -LiteralPath $PSCommandPath).Path
+$workerPath = (Resolve-Path -LiteralPath $PSCommandPath).Path
 $nodeCommand = (Get-Command node.exe).Source
 $shellPath = (Get-Process -Id $PID).Path
-$action = New-ScheduledTaskAction -Execute $shellPath -Argument ('-NoProfile -NonInteractive -File "{0}" -Worker -Node "{1}"' -f $worker,$nodeCommand) -WorkingDirectory $PWD.Path
+$action = New-ScheduledTaskAction -Execute $shellPath -Argument ('-NoProfile -NonInteractive -File "{0}" -Worker -Node "{1}"' -f $workerPath,$nodeCommand) -WorkingDirectory $PWD.Path
 $user = New-ScheduledTaskPrincipal -UserId $identity.Name -LogonType Interactive -RunLevel Limited
 Register-ScheduledTask -TaskName $task -Action $action -Principal $user | Out-Null
 try {
